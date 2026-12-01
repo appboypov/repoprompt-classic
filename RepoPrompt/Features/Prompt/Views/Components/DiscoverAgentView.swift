@@ -594,6 +594,23 @@ struct DiscoverAgentView: View {
 
 			Spacer()
 
+			// Send to Agent
+			Button(action: sendInstructionsAndPlanToAgent) {
+				HStack(spacing: 4) {
+					Image(systemName: "terminal")
+						.font(.callout)
+					Text("Send to Agent")
+						.font(.callout)
+				}
+			}
+			.buttonStyle(CustomButtonStyle(
+				verticalPadding: 6,
+				horizontalPadding: 12,
+				height: 28
+			))
+			.disabled(fullResponseText == nil)
+			.hoverTooltip("Send the instructions and plan to the agent composer")
+
 			// View in Chat
 			Button(action: { viewGeneratedPlan(chatID: chatID) }) {
 				HStack(spacing: 4) {
@@ -784,6 +801,11 @@ struct DiscoverAgentView: View {
 	/// Use the generated plan text as the prompt
 	private func useAsPrompt() {
 		viewModel.useGeneratedPlanAsPrompt()
+	}
+
+	/// Prefill the agent composer with the instructions and the generated plan
+	private func sendInstructionsAndPlanToAgent() {
+		viewModel.sendInstructionsAndPlanToAgent(tabID: subjectTabID)
 	}
 
 	private func copyGeneratedPlanToClipboard() {

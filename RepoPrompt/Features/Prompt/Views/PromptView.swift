@@ -73,6 +73,7 @@ struct PromptView: View {
 				InstructionsView(
 					promptManager: promptManager,
 					onSendToChat: { sendPromptToAI() },
+					onSendToAgent: { promptManager.sendInstructionsToAgentView() },
 					windowID: windowID
 				)
 				// When collapsed, don't force infinity height so file selection can expand
@@ -143,6 +144,9 @@ struct PromptView: View {
 				gitViewModel: promptManager.gitViewModel,
 				onCopyNow: {
 					promptManager.performCopyUsingCurrentPreset()
+				},
+				onSendToAgent: {
+					promptManager.sendCopyPromptToAgentView()
 				}
 			)
 		}

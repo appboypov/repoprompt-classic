@@ -71,6 +71,11 @@ struct UnifiedActionButton: View {
     let onPrimaryAction: () -> Void
     let mainShortcut: (key: KeyEquivalent, modifiers: EventModifiers)?
     
+    // Middle segment (secondary action)
+    let middleIcon: String
+    let middleLabel: String
+    let onMiddleAction: () -> Void
+    
     // Bottom segment (token + preset click area)
     let approxTokensText: String
     let totalTokens: Int
@@ -85,6 +90,7 @@ struct UnifiedActionButton: View {
     @Environment(\.colorScheme) private var colorScheme
     
     @State private var isHoveringTop = false
+    @State private var isHoveringMiddle = false
     @State private var isHoveringBottom = false
     @State private var isSuccessful = false
     
@@ -121,6 +127,26 @@ struct UnifiedActionButton: View {
             .accessibilityLabel(mainLabel)
             
             // Divider with no gap
+            Divider()
+                .frame(height: dividerThickness)
+            
+            // MIDDLE SEGMENT: secondary action
+            Button(action: onMiddleAction) {
+                HStack(spacing: 6) {
+                    Image(systemName: middleIcon)
+                        .font(fontPreset.captionFont.weight(.medium))
+                    Text(middleLabel)
+                        .font(fontPreset.standardFont)
+                        .lineLimit(1)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: segmentHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { isHoveringMiddle = $0 }
+            .accessibilityLabel(middleLabel)
+            
             Divider()
                 .frame(height: dividerThickness)
             
@@ -194,6 +220,22 @@ struct UnifiedActionButton: View {
             Color.clear
                 .frame(height: dividerThickness)
             
+            // Middle segment background
+            Group {
+                if !isEnabled {
+                    disabledColor
+                } else if isHoveringMiddle {
+                    backgroundColor
+                } else {
+                    Color.clear
+                }
+            }
+            .frame(height: segmentHeight)
+            
+            // Divider
+            Color.clear
+                .frame(height: dividerThickness)
+            
             // Bottom segment background
             Group {
                 if !isEnabled {
@@ -212,7 +254,7 @@ struct UnifiedActionButton: View {
     private var borderColor: Color {
         if !isEnabled {
             return lineColor.opacity(0.25)
-        } else if isHoveringTop || isHoveringBottom {
+        } else if isHoveringTop || isHoveringMiddle || isHoveringBottom {
             return lineColor
         } else {
             return lineColor.opacity(0.75)

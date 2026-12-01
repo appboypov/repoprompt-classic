@@ -658,6 +658,15 @@ class WindowState: ObservableObject {
 	
 	private func setupSendPromptAction() {
 		self.chatViewModel.setupSendPromptAction()
+		self.promptManager.sendTextToAgentAction = { [weak self] text in
+			guard let self else { return }
+			guard let tabID = self.promptManager.activeComposeTabID else {
+				print("Send to Agent skipped: no active compose tab")
+				return
+			}
+			self.agentModeViewModel.storeDraftText(for: tabID, text)
+			self.uiMode = .agent
+		}
 	}
 	
 	// MARK: - Window Management

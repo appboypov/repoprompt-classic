@@ -1557,6 +1557,7 @@ class PromptViewModel: ObservableObject {
 	}
 	
 	var sendPromptAction: (() -> Void)?
+	var sendTextToAgentAction: ((String) -> Void)?
 	
 	/// Our two default prompts, each with a fixed UUID so we don't accidentally re-add them if the user modifies or deletes them.
 	private let previousArchitectPromptV1 = StoredPrompt(
@@ -4915,6 +4916,22 @@ Your goal is to choose the most efficient approach for each task - using direct 
 	
 	func sendPromptToChatView() {
 		sendPromptAction?()
+	}
+	
+	func sendTextToAgentView(_ text: String) {
+		sendTextToAgentAction?(text)
+	}
+	
+	func sendInstructionsToAgentView() {
+		sendTextToAgentView(promptText)
+	}
+	
+	func sendCopyPromptToAgentView() {
+		let cfg = resolvePromptContext(currentCopyPreset(), custom: workingCopyCustomizations)
+		Task {
+			let text = await buildClipboard(for: cfg)
+			sendTextToAgentView(text)
+		}
 	}
 	
 	// Current preset resolvers with fallbacks when managers are empty or IDs are nil

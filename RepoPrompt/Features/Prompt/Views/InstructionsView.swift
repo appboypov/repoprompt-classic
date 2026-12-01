@@ -7,6 +7,7 @@ import Combine
 struct InstructionsView: View {
 	@ObservedObject var promptManager: PromptViewModel
 	var onSendToChat: (() -> Void)? = nil
+	var onSendToAgent: (() -> Void)? = nil
 	let windowID: Int
 
 	// Experimental toggle: whether to use AttributedTextKitView or legacy TextKitView
@@ -93,6 +94,20 @@ struct InstructionsView: View {
 			.hoverTooltip("Clear instructions text")
 
 			Spacer()
+
+			// Send to Agent button
+			if let onSendToAgent = onSendToAgent {
+				Button(action: onSendToAgent) {
+					HStack(spacing: 6) {
+						Image(systemName: "terminal")
+						Text("Send to Agent")
+					}
+					.font(fontPreset.standardFont)
+				}
+				.buttonStyle(CustomButtonStyle())
+				.disabled(localText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+				.hoverTooltip("Send the instructions to the agent composer")
+			}
 
 			// Send to Chat button
 			if let onSendToChat = onSendToChat {

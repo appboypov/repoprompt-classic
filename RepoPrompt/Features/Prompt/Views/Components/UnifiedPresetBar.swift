@@ -14,6 +14,7 @@ struct UnifiedPresetBar: View {
 
 	// External actions
 	var onCopyNow: () -> Void
+	var onSendToAgent: () -> Void
 
 	// Environment
 	@ObservedObject private var fontScale = FontScaleManager.shared
@@ -28,7 +29,7 @@ struct UnifiedPresetBar: View {
 	// Track actual available width from layout system
 	@State private var actualWidth: CGFloat = 800
 
-	private var unifiedHeight: CGFloat { fontPreset.scaledClamped(92, min: 92, max: 122) }
+	private var unifiedHeight: CGFloat { fontPreset.scaledClamped(112, min: 112) }
 
 	var body: some View {
 		GeometryReader { geometry in
@@ -143,6 +144,9 @@ struct UnifiedPresetBar: View {
 			mainLabel: "Copy Prompt",
 			onPrimaryAction: onCopyNow,
 			mainShortcut: ("c", [.command, .shift]),
+			middleIcon: "terminal",
+			middleLabel: "Send to Agent",
+			onMiddleAction: onSendToAgent,
 			approxTokensText: "",
 			totalTokens: 0,
 			helpText: "",

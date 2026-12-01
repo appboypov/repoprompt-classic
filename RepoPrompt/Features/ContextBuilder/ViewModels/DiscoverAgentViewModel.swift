@@ -3190,6 +3190,22 @@ Do not add any outer wrapping for the complete prompt, as it will already be wra
 		updateRuntimeBindings(from: session)
 	}
 
+	nonisolated static func composeInstructionsAndPlan(instructions: String, plan: String) -> String {
+		[instructions, plan]
+			.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+			.filter { !$0.isEmpty }
+			.joined(separator: "\n\n")
+	}
+
+	/// Prefill the agent composer with the instructions and the generated plan, keeping the plan state.
+	@MainActor
+	func sendInstructionsAndPlanToAgent(tabID: UUID?) {
+		guard let plan = generatedPlanResponseText(for: tabID),
+				!plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+		let text = Self.composeInstructionsAndPlan(instructions: promptManager.promptText, plan: plan)
+		promptManager.sendTextToAgentView(text)
+	}
+
 	/// Returns the plan status for a specific tab, centralizing the view's switch logic.
 	@MainActor
 	func planStatus(for tabID: UUID?) -> DiscoverPlanStatus {
