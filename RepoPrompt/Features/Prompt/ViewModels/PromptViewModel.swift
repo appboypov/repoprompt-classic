@@ -1558,8 +1558,8 @@ class PromptViewModel: ObservableObject {
 	
 	var sendPromptAction: (() -> Void)?
 	var sendTextToAgentAction: ((String) -> Void)?
-	/// Returns the Context Builder plan of the active compose tab, or nil when there is none.
-	var generatedPlanTextProvider: (() -> String?)?
+	/// Returns the Context Builder plan of a compose tab, or nil when it has none.
+	var generatedPlanTextProvider: ((UUID) -> String?)?
 	
 	/// Our two default prompts, each with a fixed UUID so we don't accidentally re-add them if the user modifies or deletes them.
 	private let previousArchitectPromptV1 = StoredPrompt(
@@ -4920,9 +4920,14 @@ Your goal is to choose the most efficient approach for each task - using direct 
 		sendPromptAction?()
 	}
 	
-	/// The instructions with the Context Builder plan of the active tab underneath, or the instructions alone without a plan.
-	func instructionsWithPlan() -> String {
-		DiscoverAgentViewModel.composeInstructionsAndPlan(instructions: promptText, plan: generatedPlanTextProvider?())
+	/// The instructions of a compose tab with its Context Builder plan underneath, or the instructions alone without a plan.
+	/// Without a tab it uses the active compose tab.
+	func instructionsWithPlan(forTab tabID: UUID? = nil) -> String {
+		guard let targetTabID = tabID ?? activeComposeTabID else { return promptText }
+		let instructions = targetTabID == activeComposeTabID
+			? promptText
+			: workspaceManager?.composeTabSnapshot(for: targetTabID)?.promptText ?? ""
+		return DiscoverAgentViewModel.composeInstructionsAndPlan(instructions: instructions, plan: generatedPlanTextProvider?(targetTabID))
 	}
 	
 	func sendTextToAgentView(_ text: String) {

@@ -3049,6 +3049,25 @@ Change Detection:
             self?.focusInputField = true
         }
 	}
+
+	/// Opens a new chat for a compose tab that is not on screen, leaving the chat on screen as it is.
+	/// Sends the text with that tab's file selection, or keeps it as the draft of the new chat.
+	@MainActor
+	func sendPromptToBackgroundTab(_ text: String, tabID: UUID, autoSend: Bool) async {
+		guard let tab = workspaceManager.composeTab(with: tabID) else {
+			print("Background chat skipped: compose tab \(tabID) no longer exists")
+			return
+		}
+		guard let sessionID = await startNewChatSession(name: "New Chat", tabID: tabID, activateInUI: false) else {
+			print("Background chat skipped: no chat session created for tab \(tabID)")
+			return
+		}
+		guard autoSend else {
+			ephemeralDrafts[sessionID] = text
+			return
+		}
+		await sendMessage(text, sessionID: sessionID, selectionOverride: tab.selection)
+	}
 	
 	@MainActor
 	func removeMessage(_ messageId: UUID) async{

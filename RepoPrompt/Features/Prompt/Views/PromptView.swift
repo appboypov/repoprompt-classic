@@ -75,7 +75,7 @@ struct PromptView: View {
 					onSendToChat: { sendPromptToAI() },
 					onSendToAgent: { promptManager.sendInstructionsToAgentView() },
 					discoverAgentViewModel: discoverAgentViewModel,
-					isAutoRunActive: windowState.isAutoRunActive,
+					isAutoRunActive: promptManager.activeComposeTabID.map(windowState.autoRunTabIDs.contains) ?? false,
 					onAutoRun: { settings in Task { await windowState.runAutoRun(settings) } },
 					windowID: windowID
 				)
