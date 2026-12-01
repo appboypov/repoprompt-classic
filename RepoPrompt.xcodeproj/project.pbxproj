@@ -23,7 +23,6 @@
 		A47856B42EF0C19A009133A1 /* Atomics in Frameworks */ = {isa = PBXBuildFile; productRef = A47856B32EF0C19A009133A1 /* Atomics */; };
 		A483CA332CEFDD8300206C46 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = A483CA322CEFDD8300206C46 /* MarkdownUI */; };
 		A489F8D92C2B850E00C0E1EA /* RepoPromptUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A489F8D82C2B850E00C0E1EA /* RepoPromptUITests.swift */; };
-		A489F8DB2C2B850E00C0E1EA /* RepoPromptUITestsLaunchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A489F8DA2C2B850E00C0E1EA /* RepoPromptUITestsLaunchTests.swift */; };
 		A49D52162D86244200E71EAA /* TPObfuscation in Frameworks */ = {isa = PBXBuildFile; productRef = A49D52152D86244200E71EAA /* TPObfuscation */; };
 		A49D52212D872CBD00E71EAA /* (null) in Frameworks */ = {isa = PBXBuildFile; };
 		A49D52222D872CBD00E71EAA /* (null) in Frameworks */ = {isa = PBXBuildFile; };
@@ -91,7 +90,6 @@
 		A489F8CA2C2B850E00C0E1EA /* RepoPromptTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RepoPromptTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A489F8D42C2B850E00C0E1EA /* RepoPromptUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RepoPromptUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A489F8D82C2B850E00C0E1EA /* RepoPromptUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepoPromptUITests.swift; sourceTree = "<group>"; };
-		A489F8DA2C2B850E00C0E1EA /* RepoPromptUITestsLaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RepoPromptUITestsLaunchTests.swift; sourceTree = "<group>"; };
 		A4E4F3852E0496CA0007D199 /* repoprompt-mcp */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = "repoprompt-mcp"; sourceTree = BUILT_PRODUCTS_DIR; };
 		A4F5A0042F8A000100000001 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		A4F5A0052F8A000100000001 /* THIRD_PARTY_NOTICES.md */ = {isa = PBXFileReference; lastKnownFileType = text; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
@@ -228,7 +226,6 @@
 			isa = PBXGroup;
 			children = (
 				A489F8D82C2B850E00C0E1EA /* RepoPromptUITests.swift */,
-				A489F8DA2C2B850E00C0E1EA /* RepoPromptUITestsLaunchTests.swift */,
 			);
 			path = RepoPromptUITests;
 			sourceTree = "<group>";
@@ -500,7 +497,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A489F8DB2C2B850E00C0E1EA /* RepoPromptUITestsLaunchTests.swift in Sources */,
 				A489F8D92C2B850E00C0E1EA /* RepoPromptUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

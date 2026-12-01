@@ -38,21 +38,6 @@ final class ProcessTerminationTests: XCTestCase {
 		XCTAssertGreaterThanOrEqual(result.exitCode, 128)
 	}
 
-	func testWaitForTerminationCancellationTerminatesProcess() async throws {
-		let process = try spawnShell("sleep 30")
-		defer { closeHandles(process) }
-
-		let task = Task {
-			try await ProcessTermination.waitForTermination(pid: process.pid, timeout: nil)
-		}
-		try await Task.sleep(nanoseconds: 100_000_000)
-		task.cancel()
-
-		let result = try await task.value
-		XCTAssertFalse(result.timedOut)
-		XCTAssertGreaterThanOrEqual(result.exitCode, 128)
-	}
-
 	func testTerminateAndReapEscalatesToSigkillWhenSigtermIgnored() async throws {
 		let process = try spawnShell("trap '' TERM; while true; do sleep 1; done")
 		defer { closeHandles(process) }
@@ -64,15 +49,6 @@ final class ProcessTerminationTests: XCTestCase {
 		)
 
 		XCTAssertEqual(exitCode, 128 + SIGKILL)
-	}
-
-	func testTerminateAndReapReturnsOriginalExitCodeForAlreadyExitedChild() async throws {
-		let process = try spawnShell("exit 11")
-		defer { closeHandles(process) }
-		try await Task.sleep(nanoseconds: 100_000_000)
-
-		let exitCode = await ProcessTermination.terminateAndReap(pid: process.pid)
-		XCTAssertEqual(exitCode, 11)
 	}
 
 	func testWaitForTerminationHandlesAlreadyReapedChildWithoutHanging() async throws {

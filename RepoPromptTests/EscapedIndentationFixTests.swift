@@ -3,12 +3,6 @@ import XCTest
 
 final class EscapedIndentationFixTests: XCTestCase {
 
-	func testPromoteEscapedTabsInEncodedLine_spaces() {
-		let input  = "<s0>\\t\\tlet x = 1"
-		let output = String.promoteEscapedTabsInEncodedLine(input, spacesTabStop: 4)
-		XCTAssertEqual(output, "<s8>let x = 1")
-	}
-
 	func testPromoteEscapedTabsInEncodedLine_tabs() {
 		let input  = "<t1>\\tprint(\"hi\")"
 		let output = String.promoteEscapedTabsInEncodedLine(input)

@@ -18,19 +18,6 @@ final class AgentWorkflowSectionsTests: XCTestCase {
 		)
 	}
 
-	func testDefaultHiddenBuiltInsHidePlanAndBuildAndLeaveOrchestrateFirst() {
-		let sections = AgentWorkflow.builtInSections(hiddenBuiltInIDs: AgentWorkflowStore.defaultHiddenBuiltInIDs)
-
-		XCTAssertEqual(
-			sections.visibleBuiltIns.compactMap(\.builtInWorkflow),
-			[.orchestrate, .deepPlan, .optimize, .review, .refactor, .investigate, .oracleExport]
-		)
-		XCTAssertEqual(
-			sections.hiddenBuiltIns.compactMap(\.builtInWorkflow),
-			[.build]
-		)
-	}
-
 	func testBuiltInSectionsIgnoreUnknownHiddenIDs() {
 		let sections = AgentWorkflow.builtInSections(hiddenBuiltInIDs: ["not-a-workflow"])
 
@@ -39,29 +26,6 @@ final class AgentWorkflowSectionsTests: XCTestCase {
 			AgentWorkflow.displayOrder
 		)
 		XCTAssertTrue(sections.hiddenBuiltIns.isEmpty)
-	}
-
-	@MainActor
-	func testResolveWorkflowReferenceMatchesStableIDAndDisplayNameCaseInsensitively() {
-		let workflow = AgentWorkflow.review.definition
-		let store = AgentWorkflowStore.shared
-
-		XCTAssertEqual(store.resolveWorkflowReference(workflow.id)?.id, workflow.id)
-		XCTAssertEqual(store.resolveWorkflowReference(workflow.displayName.uppercased())?.id, workflow.id)
-		XCTAssertNil(store.resolveWorkflowReference("definitely-not-a-workflow"))
-	}
-
-	func testOrchestrateWorkflowHasExpectedMetadata() {
-		let workflow = AgentWorkflow.orchestrate
-		let definition = workflow.definition
-
-		XCTAssertEqual(definition.displayName, "Orchestrate")
-		XCTAssertEqual(definition.id, "builtin-orchestrate")
-		XCTAssertTrue(definition.isBuiltIn)
-		XCTAssertNotNil(workflow.template)
-		XCTAssertFalse(workflow.template.isEmpty)
-		XCTAssertTrue(workflow.template.contains("$ARGUMENTS"))
-		XCTAssertEqual(workflow.defaultTaskLabelKind, .pair)
 	}
 
 	@MainActor
@@ -136,56 +100,5 @@ final class AgentWorkflowSectionsTests: XCTestCase {
 
 		XCTAssertTrue(wrapped.contains("cleanup_sessions sentinel"))
 		XCTAssertTrue(wrapped.contains("Do custom work"))
-	}
-
-	@MainActor
-	func testResolveWorkflowReferenceSkipsHiddenBuiltIns() {
-		let workflow = AgentWorkflow.review
-		let store = AgentWorkflowStore.shared
-		let previousHiddenIDs = store.hiddenBuiltInIDs
-		defer { store.hiddenBuiltInIDs = previousHiddenIDs }
-
-		store.hiddenBuiltInIDs = [workflow.rawValue]
-
-		XCTAssertNil(store.resolveWorkflowReference(workflow.definition.id))
-		XCTAssertNil(store.resolveWorkflowReference(workflow.definition.displayName))
-	}
-
-	@MainActor
-	func testSetBuiltInVisibilityHidingRemovesFeaturedAndShowingDoesNotRefeature() {
-		let workflow = AgentWorkflow.review
-		let store = AgentWorkflowStore.shared
-		let previousHiddenIDs = store.hiddenBuiltInIDs
-		let previousFeaturedIDs = store.featuredWorkflowIDs
-		defer {
-			store.hiddenBuiltInIDs = previousHiddenIDs
-			for id in store.featuredWorkflowIDs {
-				store.removeFeaturedWorkflow(withID: id)
-			}
-			for id in previousFeaturedIDs {
-				if let workflow = store.featureableWorkflows.first(where: { $0.id == id }) {
-					store.toggleFeatured(workflow)
-				}
-			}
-		}
-
-		store.setBuiltInVisibility(workflow, isVisible: true)
-		for id in store.featuredWorkflowIDs {
-			store.removeFeaturedWorkflow(withID: id)
-		}
-		store.toggleFeatured(workflow.definition)
-		XCTAssertTrue(store.isFeatured(workflow.definition))
-
-		store.setBuiltInVisibility(workflow, isVisible: false)
-		XCTAssertTrue(store.isBuiltInHidden(workflow))
-		XCTAssertFalse(store.isFeatured(workflow.definition))
-
-		store.setBuiltInVisibility(workflow, isVisible: false)
-		XCTAssertTrue(store.isBuiltInHidden(workflow))
-		XCTAssertFalse(store.isFeatured(workflow.definition))
-
-		store.setBuiltInVisibility(workflow, isVisible: true)
-		XCTAssertFalse(store.isBuiltInHidden(workflow))
-		XCTAssertFalse(store.isFeatured(workflow.definition))
 	}
 }

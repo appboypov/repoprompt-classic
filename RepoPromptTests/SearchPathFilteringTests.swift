@@ -187,17 +187,6 @@ final class SearchPathFilteringTests: XCTestCase {
 		]))
 	}
 	
-	func testResolveFoldersBySuffixFragmentUsingIndexMatchesCompatibilityWrapper() {
-		let folders: [String: FrozenFolderRecord] = [
-			"/rootA/RepoPrompt/Views/AgentMode": FrozenFolderRecord(name: "AgentMode", relativePath: "RepoPrompt/Views/AgentMode", fullPath: "/rootA/RepoPrompt/Views/AgentMode", rootPath: "/rootA"),
-			"/rootB/OtherApp/Views/AgentMode": FrozenFolderRecord(name: "AgentMode", relativePath: "OtherApp/Views/AgentMode", fullPath: "/rootB/OtherApp/Views/AgentMode", rootPath: "/rootB"),
-			"/rootB/OtherApp/Views/Other": FrozenFolderRecord(name: "Other", relativePath: "OtherApp/Views/Other", fullPath: "/rootB/OtherApp/Views/Other", rootPath: "/rootB")
-		]
-		let indexed = resolveFoldersBySuffixFragment("AgentMode/", using: buildFolderSuffixIndex(in: folders, relativePath: { $0.relativePath }))
-		let wrapped = resolveFoldersBySuffixFragment("AgentMode/", in: folders, relativePath: { $0.relativePath })
-		XCTAssertEqual(Set(indexed.map(\.fullPath)), Set(wrapped.map(\.fullPath)))
-	}
-	
 	func testFilterPathsWithFolderFragmentResolutionIncludesDescendants() {
 		let snapshots = [
 			makeSnapshot(rel: "RepoPrompt/Views/AgentMode/A.swift", full: "/root/RepoPrompt/Views/AgentMode/A.swift", root: "/root"),

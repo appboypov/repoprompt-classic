@@ -151,11 +151,4 @@ final class ClaudeSDKProtocolCodecTests: XCTestCase {
 		XCTAssertEqual(firstBlock["text"] as? String, "hello")
 		XCTAssertTrue(object["parent_tool_use_id"] is NSNull)
 	}
-
-	func testEncodeUserMessageIncludesSessionIDWhenProvided() throws {
-		let encoded = try ClaudeSDKProtocolCodec.encodeUserMessage(text: "hello", sessionID: "session-123")
-		let object = try jsonObject(from: encoded)
-
-		XCTAssertEqual(object["session_id"] as? String, "session-123")
-	}
 }

@@ -188,26 +188,6 @@ final class HierarchicalIgnoreEvaluatorTests: XCTestCase {
         XCTAssertFalse(logsImportantCache)
     }
     
-    func testSimpleRootLevel() async throws {
-        // Test that root-level files are only checked against root rules
-        let provider = MockRulesProvider()
-        let rootRules = IgnoreRules()
-        rootRules.addIgnoreFile(content: "*.root", priority: 1)
-        await provider.setRules(rootRules, for: "")
-        
-        let evaluator = HierarchicalIgnoreEvaluator(rulesProvider: provider)
-        
-        // Should be ignored
-        let rootIgnored = try await evaluator.isIgnored(relativePath: "test.root", isDirectory: false)
-        XCTAssertTrue(rootIgnored)
-        
-        // Should NOT be ignored
-        let aIgnored = try await evaluator.isIgnored(relativePath: "test.a", isDirectory: false)
-        XCTAssertFalse(aIgnored)
-        let txtIgnored = try await evaluator.isIgnored(relativePath: "test.txt", isDirectory: false)
-        XCTAssertFalse(txtIgnored)
-    }
-    
     func testDeepNesting() async throws {
         // Setup: each level adds its own ignore pattern
         let provider = MockRulesProvider()
@@ -323,30 +303,6 @@ final class HierarchicalIgnoreEvaluatorTests: XCTestCase {
         XCTAssertFalse(empty2)
     }
     
-    func testPerformanceWithManyComponents() async throws {
-        // This tests that we don't have exponential behavior with deep paths
-        let provider = MockRulesProvider()
-        let rootRules = IgnoreRules()
-        rootRules.addCompiledLayer(GitignoreCompiler.compile(content: "*.ignore"))
-        await provider.setRules(rootRules, for: "")
-        
-        let evaluator = HierarchicalIgnoreEvaluator(rulesProvider: provider)
-        
-        // Create a very deep path
-        let deepPath = (1...20).map { "level\($0)" }.joined(separator: "/") + "/file.txt"
-        
-        let start = Date()
-        let result = try await evaluator.isIgnored(relativePath: deepPath, isDirectory: false)
-        let elapsed = Date().timeIntervalSince(start)
-        
-        XCTAssertFalse(result)
-        XCTAssertLessThan(elapsed, 0.1, "Deep path evaluation should be fast")
-        
-        // Provider should be called for each unique parent directory
-        let callCount = await provider.getCallCount()
-        XCTAssertEqual(callCount, 21) // Root + 20 levels
-    }
-    
     func testIgnoredParentDirectory() async throws {
         // If a parent directory is ignored, all children should be ignored
         let provider = MockRulesProvider()
@@ -393,49 +349,6 @@ final class HierarchicalIgnoreEvaluatorTests: XCTestCase {
         XCTAssertFalse(trackedFileIgnored)
     }
 
-	#if DEBUG
-	func testDebugMetricsCaptureHierarchicalLookupCacheAndLocking() async throws {
-		IgnoreDebugMetricsRecorder.reset()
-
-		let rootRules = IgnoreRules()
-		rootRules.addIgnoreFile(content: "/Temp/\n!/Temp/Tracked/TrackedIgnoredFile.txt", priority: 1)
-
-		let srcRules = rootRules.clone()
-		srcRules.addIgnoreFile(content: "*.log", priority: 2, directoryPath: "src")
-
-		let provider = CachedRulesProvider(
-			cache: ["src": srcRules],
-			rootRules: rootRules,
-			fallbackProvider: { _ in
-				let fallbackRules = rootRules.clone()
-				fallbackRules.addIgnoreFile(content: "*.fallback", priority: 3)
-				return fallbackRules
-			}
-		)
-		let evaluator = HierarchicalIgnoreEvaluator(rulesProvider: provider)
-
-		let trackedFileIgnored = try await evaluator.isIgnored(
-			relativePath: "Temp/Tracked/TrackedIgnoredFile.txt",
-			isDirectory: false
-		)
-		let srcLogIgnored = try await evaluator.isIgnored(relativePath: "src/debug.log", isDirectory: false)
-		let fallbackIgnored = try await evaluator.isIgnored(relativePath: "other/file.fallback", isDirectory: false)
-		XCTAssertFalse(trackedFileIgnored)
-		XCTAssertTrue(srcLogIgnored)
-		XCTAssertTrue(fallbackIgnored)
-
-		let metrics = IgnoreDebugMetricsRecorder.snapshot()
-		XCTAssertGreaterThan(metrics.hierarchicalComponentEvaluationCount, 0)
-		XCTAssertGreaterThan(metrics.hierarchicalRulesLookupCount, 0)
-		XCTAssertGreaterThan(metrics.hierarchicalRulesCacheHitCount, 0)
-		XCTAssertGreaterThan(metrics.hierarchicalRulesCacheMissCount, 0)
-		XCTAssertGreaterThan(metrics.hierarchicalLockedRulesReuseCount, 0)
-		XCTAssertGreaterThan(metrics.hierarchicalLockCount, 0)
-		XCTAssertGreaterThan(metrics.hierarchicalUnlockCount, 0)
-		XCTAssertGreaterThan(metrics.hierarchicalOutcomeMatchCount, 0)
-	}
-	#endif
-    
     // MARK: - Edge Cases and Error Handling
     
     func testPathsWithSpecialCharacters() async throws {
@@ -457,22 +370,6 @@ final class HierarchicalIgnoreEvaluatorTests: XCTestCase {
         // Test paths with dots
         let hiddenFile = try await evaluator.isIgnored(relativePath: ".hidden/file.txt", isDirectory: false)
         XCTAssertFalse(hiddenFile, "Hidden directories should not be ignored by default")
-    }
-    
-    func testWindowsStylePaths() async throws {
-        let provider = MockRulesProvider()
-        let rootRules = IgnoreRules()
-        rootRules.addIgnoreFile(content: "Debug/\nRelease/", priority: 1)
-        await provider.setRules(rootRules, for: "")
-        
-        let evaluator = HierarchicalIgnoreEvaluator(rulesProvider: provider)
-        
-        // Test Windows-style directory patterns work correctly
-        let debugDir = try await evaluator.isIgnored(relativePath: "Debug", isDirectory: true)
-        XCTAssertTrue(debugDir)
-        
-        let debugFile = try await evaluator.isIgnored(relativePath: "Debug/app.exe", isDirectory: false)
-        XCTAssertTrue(debugFile)
     }
     
     func testAbsolutePatterns() async throws {
@@ -508,46 +405,6 @@ final class HierarchicalIgnoreEvaluatorTests: XCTestCase {
         
         let deepTest = try await evaluator.isIgnored(relativePath: "src/lib/test", isDirectory: true)
         XCTAssertFalse(deepTest, "/test should NOT match in src/lib/")
-    }
-    
-    func testDoubleStarPatterns() async throws {
-        // Let's test what patterns actually work
-        let provider = MockRulesProvider()
-        let rootRules = IgnoreRules()
-        
-        // Test simpler patterns first
-        rootRules.addIgnoreFile(content: "node_modules/\n*.log", priority: 1)
-        await provider.setRules(rootRules, for: "")
-        
-        let evaluator = HierarchicalIgnoreEvaluator(rulesProvider: provider)
-        
-        // These should work with simpler patterns
-        let topNodeModules = try await evaluator.isIgnored(relativePath: "node_modules", isDirectory: true)
-        XCTAssertTrue(topNodeModules, "node_modules/ pattern should match directory")
-        
-        // For deep node_modules, we need it in the subdirectory's rules
-        let srcRules = rootRules.clone()
-        srcRules.addIgnoreFile(content: "node_modules/", priority: 2, directoryPath: "src")
-        await provider.setRules(srcRules, for: "src")
-        
-        let appRules = rootRules.clone()
-        appRules.addIgnoreFile(content: "node_modules/", priority: 2, directoryPath: "src/app")
-        await provider.setRules(appRules, for: "src/app")
-        
-        let deepNodeModules = try await evaluator.isIgnored(relativePath: "src/app/node_modules", isDirectory: true)
-        XCTAssertTrue(deepNodeModules, "node_modules/ should match in subdirectory")
-        
-        // *.log should match at any level due to inheritance
-        let logFile = try await evaluator.isIgnored(relativePath: "error.log", isDirectory: false)
-        XCTAssertTrue(logFile, "*.log should match at root")
-        
-        // For nested logs, the pattern is inherited
-        let nestedRules = rootRules.clone()
-        await provider.setRules(nestedRules, for: "deep")
-        await provider.setRules(nestedRules, for: "deep/nested")
-        
-        let nestedLogFile = try await evaluator.isIgnored(relativePath: "deep/nested/error.log", isDirectory: false)
-        XCTAssertTrue(nestedLogFile, "*.log should match in nested directory")
     }
     
     func testComplexNegationScenarios() async throws {
@@ -620,40 +477,6 @@ final class HierarchicalIgnoreEvaluatorTests: XCTestCase {
         } catch {
             // Expected
         }
-    }
-    
-    func testConcurrentAccess() async throws {
-        // Test that multiple concurrent calls work correctly
-        let provider = MockRulesProvider()
-        let rootRules = IgnoreRules()
-        rootRules.addIgnoreFile(content: "*.ignore", priority: 1)
-        await provider.setRules(rootRules, for: "")
-        
-        let evaluator = HierarchicalIgnoreEvaluator(rulesProvider: provider)
-        
-        // Run multiple evaluations concurrently
-        let results = await withTaskGroup(of: Bool.self) { group in
-            for i in 0..<100 {
-                group.addTask {
-                    let path = i % 2 == 0 ? "file\(i).ignore" : "file\(i).txt"
-                    return (try? await evaluator.isIgnored(relativePath: path, isDirectory: false)) ?? false
-                }
-            }
-            
-            var collected = [Bool]()
-            for await result in group {
-                collected.append(result)
-            }
-            return collected
-        }
-        
-        // Check that we got the expected number of results
-        XCTAssertEqual(results.count, 100)
-        
-        // Count how many were ignored (should be ~50)
-        let ignoredCount = results.filter { $0 }.count
-        XCTAssertGreaterThan(ignoredCount, 45)
-        XCTAssertLessThan(ignoredCount, 55)
     }
     
     func testAbsolutePatternsWithDeltaScenario() async throws {

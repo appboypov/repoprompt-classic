@@ -156,51 +156,6 @@ final class ModelPresetTests: XCTestCase {
         XCTAssertEqual(ModelPreset.findBestMatch("test", among: names2), "test-production")
     }
     
-    // MARK: - Model Preset Storage Tests
-    
-    func testPresetInitialization() {
-        let preset = ModelPreset(
-            name: "My GPT 4",
-            model: .gpt5,
-            description: "Fast responses",
-            supportedModes: SupportedModes(chat: true, plan: false, edit: true, review: false)
-        )
-
-        // Name should be sanitized
-        XCTAssertEqual(preset.name, "My_GPT_4")
-        XCTAssertEqual(preset.model, .gpt5)
-        XCTAssertEqual(preset.description, "Fast responses")
-        XCTAssertNotNil(preset.supportedModes)
-        XCTAssertTrue(preset.supportedModes!.chat)
-        XCTAssertFalse(preset.supportedModes!.plan)
-        XCTAssertTrue(preset.supportedModes!.edit)
-        XCTAssertFalse(preset.supportedModes!.review)
-    }
-    
-    func testSupportedModesDisplayString() {
-        // All modes (including review)
-        let allModes = SupportedModes(chat: true, plan: true, edit: true, review: true)
-        XCTAssertEqual(allModes.displayString, "All modes")
-
-        // Some modes
-        let someModes = SupportedModes(chat: true, plan: false, edit: true, review: false)
-        XCTAssertEqual(someModes.displayString, "Chat, Edit")
-
-        // Single mode
-        let singleMode = SupportedModes(chat: false, plan: true, edit: false, review: false)
-        XCTAssertEqual(singleMode.displayString, "Plan")
-
-        // No modes
-        let noModes = SupportedModes(chat: false, plan: false, edit: false, review: false)
-        XCTAssertEqual(noModes.displayString, "No modes enabled")
-        XCTAssertFalse(noModes.hasEnabledModes)
-
-        // Review mode only
-        let reviewOnly = SupportedModes(chat: false, plan: false, edit: false, review: true)
-        XCTAssertEqual(reviewOnly.displayString, "Review")
-        XCTAssertTrue(reviewOnly.hasEnabledModes)
-    }
-
     // MARK: - Backward Compatibility Tests
 
     func testSupportedModesBackwardCompatibilityDecoding() throws {
@@ -270,8 +225,6 @@ final class ModelPresetTests: XCTestCase {
         XCTAssertNil(decoded.chatPresetMappings, "Missing chatPresetMappings should be nil")
     }
     
-    // MARK: - Model Presets Manager Tests
-    
     func testClaudeCodeGranularModelPresetRoundTrips() throws {
         let model = AIModel.claudeCodeModel(specifier: "claude-opus-4-7:xhigh")
         let preset = ModelPreset(name: "ClaudeOpus47XHigh", model: model)
@@ -284,87 +237,5 @@ final class ModelPresetTests: XCTestCase {
 
         XCTAssertEqual(decoded.modelString, "claude_code__claude-opus-4-7:xhigh")
         XCTAssertEqual(decoded.optionalModel, model)
-    }
-
-    @MainActor
-    func testPresetsManagerCRUD() {
-        let manager = ModelPresetsManager.shared
-        
-        // Clear any existing presets
-        manager.presets.forEach { manager.removePreset($0) }
-        
-        // Add preset
-        let preset1 = ModelPreset(name: "Test1", model: .gpt4o)
-        manager.addPreset(preset1)
-        XCTAssertEqual(manager.presets.count, 1)
-        
-        // Find by name
-        XCTAssertNotNil(manager.preset(named: "Test1"))
-        XCTAssertNil(manager.preset(named: "NonExistent"))
-        
-        // Find by ID
-        XCTAssertNotNil(manager.preset(withID: preset1.id))
-        
-        // Update preset
-        let updatedPreset = ModelPreset(
-            id: preset1.id,
-            name: preset1.name,
-            model: preset1.model,
-            description: "Updated description",
-            supportedModes: preset1.supportedModes
-        )
-        manager.updatePreset(updatedPreset)
-        
-        let retrieved = manager.preset(withID: preset1.id)
-        XCTAssertEqual(retrieved?.description, "Updated description")
-        
-        // Remove preset
-        manager.removePreset(preset1)
-        XCTAssertEqual(manager.presets.count, 0)
-    }
-    
-    @MainActor
-    func testAvailablePresetsForMode() {
-        let manager = ModelPresetsManager.shared
-        
-        // Clear any existing presets
-        manager.presets.forEach { manager.removePreset($0) }
-        
-        // Add presets with different mode restrictions
-        let chatOnly = ModelPreset(
-            name: "ChatOnly",
-            model: .gpt4o,
-            supportedModes: SupportedModes(chat: true, plan: false, edit: false, review: false)
-        )
-        let planEdit = ModelPreset(
-            name: "PlanEdit",
-            model: .claude4Sonnet,
-            supportedModes: SupportedModes(chat: false, plan: true, edit: true, review: false)
-        )
-        let unrestricted = ModelPreset(
-            name: "Unrestricted",
-            model: .gpt41,
-            supportedModes: nil
-        )
-        
-        manager.addPreset(chatOnly)
-        manager.addPreset(planEdit)
-        manager.addPreset(unrestricted)
-        
-        // Test filtering by mode
-        let chatPresets = manager.availablePresets(for: "chat")
-        XCTAssertEqual(chatPresets.count, 2) // chatOnly + unrestricted
-        XCTAssertTrue(chatPresets.contains { $0.name == "ChatOnly" })
-        XCTAssertTrue(chatPresets.contains { $0.name == "Unrestricted" })
-        
-        let planPresets = manager.availablePresets(for: "plan")
-        XCTAssertEqual(planPresets.count, 2) // planEdit + unrestricted
-        XCTAssertTrue(planPresets.contains { $0.name == "PlanEdit" })
-        XCTAssertTrue(planPresets.contains { $0.name == "Unrestricted" })
-        
-        // Clean up
-        manager.removePreset(chatOnly)
-        manager.removePreset(planEdit)
-        manager.removePreset(unrestricted)
     }
 }

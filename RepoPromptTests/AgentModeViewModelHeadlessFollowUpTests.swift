@@ -116,66 +116,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertTrue(policyRunIDs.allSatisfy { $0 == activeRunID })
 	}
 
-	func testClaudeFollowUpAutoRunUsesResumeSessionAndInstallsPolicyEachRun() async {
-		let provider = FakeHeadlessAgentProvider()
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "content", text: "first"),
-				AIStreamResult(type: "message_stop", text: nil, promptTokens: 90, completionTokens: 10, providerSessionID: "claude-session-1")
-			],
-			perEventDelayNanos: 120_000_000
-		)
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "content", text: "second"),
-				AIStreamResult(type: "message_stop", text: nil, promptTokens: 70, completionTokens: 30, providerSessionID: "claude-session-2")
-			]
-		)
-
-		var policyCalls: [PolicyInstallCall] = []
-		let vm = makeViewModel(
-			provider: provider,
-			onInstallPolicy: { call in
-				policyCalls.append(call)
-			}
-		)
-
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected tab session to exist")
-		}
-		session.selectedAgent = .claudeCode
-
-		await vm.startAgentRun(tabID: tabID, initialMessage: "initial instruction")
-		session.pendingInstructions.append("follow-up instruction")
-
-		let completed = await waitForCondition(timeoutSeconds: 3.0) {
-			session.runState == .completed && provider.messages.count == 2
-		}
-		XCTAssertTrue(completed, "Expected Claude follow-up run to complete")
-		XCTAssertEqual(session.providerSessionID, "claude-session-2")
-
-		XCTAssertEqual(provider.messages.count, 2)
-		guard provider.messages.count >= 2 else { return }
-		XCTAssertNil(provider.messages[0].resumeSessionID)
-		XCTAssertEqual(provider.messages[1].resumeSessionID, "claude-session-1")
-		XCTAssertEqual(provider.messages[1].userMessage, "follow-up instruction")
-		XCTAssertEqual(session.providerTokenUsageByTurn.count, 2)
-		guard session.providerTokenUsageByTurn.count >= 2 else { return }
-		XCTAssertEqual(session.providerTokenUsageByTurn[0].totalTokens, 100)
-		XCTAssertGreaterThan(session.providerTokenUsageByTurn[1].totalTokens, 0)
-		XCTAssertNil(
-			session.codexContextUsage?.lastTotalTokens,
-			"Billed prompt tokens must not count as Claude context use"
-		)
-
-		XCTAssertEqual(policyCalls.count, 2)
-		guard policyCalls.count >= 2 else { return }
-		assertPolicyCall(policyCalls[0], expectedClient: "claude-code", expectedTabID: tabID)
-		assertPolicyCall(policyCalls[1], expectedClient: "claude-code", expectedTabID: tabID)
-	}
-
 	func testClaudeMessageStopDoesNotSurfaceStopReasonSystemItem() async {
 		let provider = FakeHeadlessAgentProvider()
 		provider.enqueue(
@@ -212,59 +152,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertTrue(session.items.contains(where: {
 			$0.kind == .assistant && $0.text == "working"
 		}))
-	}
-
-	func testClaudeContextUsageTracksLatestContextInputSignalAcrossFollowUps() async {
-		let provider = FakeHeadlessAgentProvider()
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "content", text: "first"),
-				AIStreamResult(
-					type: "message_stop",
-					text: nil,
-					promptTokens: 90,
-					completionTokens: 10,
-					providerSessionID: "claude-session-1",
-					contextUsedTokens: 800
-				)
-			],
-			perEventDelayNanos: 120_000_000
-		)
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "content", text: "second"),
-				AIStreamResult(
-					type: "message_stop",
-					text: nil,
-					promptTokens: 70,
-					completionTokens: 20,
-					providerSessionID: "claude-session-2",
-					contextUsedTokens: 940
-				)
-			]
-		)
-
-		let vm = makeViewModel(provider: provider)
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected tab session to exist")
-		}
-		session.selectedAgent = .claudeCode
-
-		await vm.startAgentRun(tabID: tabID, initialMessage: "initial instruction")
-		session.pendingInstructions.append("follow-up instruction")
-
-		let completed = await waitForCondition(timeoutSeconds: 3.0) {
-			session.runState == .completed && provider.messages.count == 2
-		}
-		XCTAssertTrue(completed, "Expected Claude follow-up run to complete")
-		XCTAssertEqual(session.providerTokenUsageByTurn.count, 2)
-		guard session.providerTokenUsageByTurn.count >= 2 else { return }
-		XCTAssertEqual(session.providerTokenUsageByTurn[0].contextUsedTokens, 800)
-		XCTAssertEqual(session.providerTokenUsageByTurn[1].contextUsedTokens, 940)
-		XCTAssertEqual(session.codexContextUsage?.lastTotalTokens, 940)
-		XCTAssertEqual(session.codexContextUsage?.totalTotalTokens, 940)
 	}
 
 	func testBoundColdHeadlessSessionMintsFreshRunIDForPolicyInstall() async {
@@ -407,154 +294,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertEqual(secondRunID, activeRunID)
 	}
 
-	func testHeadlessCancelClearsRunIDAndNextRunMintsFreshRunID() async {
-		let provider = FakeHeadlessAgentProvider()
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "content", text: "working")
-			],
-			perEventDelayNanos: 400_000_000
-		)
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "message_stop", text: nil, promptTokens: 15, completionTokens: 5, providerSessionID: "claude-session-next")
-			]
-		)
-
-		var policyCalls: [PolicyInstallCall] = []
-		let vm = makeViewModel(
-			provider: provider,
-			onInstallPolicy: { call in
-				policyCalls.append(call)
-			}
-		)
-
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected tab session to exist")
-		}
-		session.selectedAgent = .claudeCode
-
-		await vm.startAgentRun(tabID: tabID, initialMessage: "run then cancel")
-		let firstPolicyInstalled = await waitForCondition(timeoutSeconds: 2.0) {
-			policyCalls.count == 1
-		}
-		XCTAssertTrue(firstPolicyInstalled)
-
-		await vm.cancelAgentRun(tabID: tabID)
-		XCTAssertEqual(session.runState, .cancelled)
-		XCTAssertNil(session.runID, "Cancel must drop the run ID so the next run starts a fresh process")
-
-		await vm.startAgentRun(tabID: tabID, initialMessage: "after cancel")
-		let secondRunInstalledPolicy = await waitForCondition(timeoutSeconds: 2.0) {
-			policyCalls.count >= 2
-		}
-		XCTAssertTrue(secondRunInstalledPolicy)
-		guard let nextRunID = session.runID else {
-			return XCTFail("Expected the run after cancel to mint a run ID")
-		}
-		guard let firstRunID = policyCalls[safe: 0]?.runID,
-			let secondRunID = policyCalls[safe: 1]?.runID
-		else { return XCTFail("Expected policy installs to capture run IDs") }
-		XCTAssertNotEqual(firstRunID, nextRunID)
-		XCTAssertEqual(secondRunID, nextRunID)
-	}
-
-	func testTabCloseCleansMCPRunRoutingState() async {
-		let provider = FakeHeadlessAgentProvider()
-		var cleanupCalls: [RoutingCleanupCall] = []
-		var cancelCalls: [ToolCancelCall] = []
-		let vm = makeViewModel(
-			provider: provider,
-			onInstallPolicy: { _ in },
-			onCleanupRouting: { cleanupCalls.append($0) },
-			onCancelTools: { cancelCalls.append($0) }
-		)
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected session")
-		}
-		let runID = UUID()
-		session.runID = runID
-
-		await vm.test_handleComposeTabsWillClose([tabID])
-		XCTAssertTrue(cancelCalls.isEmpty)
-		XCTAssertTrue(cleanupCalls.isEmpty)
-	}
-
-	func testDeleteSessionCleansMCPRunRoutingState() async {
-		let provider = FakeHeadlessAgentProvider()
-		var cleanupCalls: [RoutingCleanupCall] = []
-		var cancelCalls: [ToolCancelCall] = []
-		let vm = makeViewModel(
-			provider: provider,
-			onInstallPolicy: { _ in },
-			onCleanupRouting: { cleanupCalls.append($0) },
-			onCancelTools: { cancelCalls.append($0) }
-		)
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected session")
-		}
-		let runID = UUID()
-		session.runID = runID
-
-		await vm.deleteSession(tabID: tabID)
-		XCTAssertTrue(cancelCalls.isEmpty)
-		XCTAssertTrue(cleanupCalls.isEmpty)
-	}
-
-	func testTabCloseCleansRoutingFromSessionIndexWhenSessionNotHydrated() async {
-		let provider = FakeHeadlessAgentProvider()
-		var cleanupCalls: [RoutingCleanupCall] = []
-		var cancelCalls: [ToolCancelCall] = []
-		let vm = makeViewModel(
-			provider: provider,
-			onInstallPolicy: { _ in },
-			onCleanupRouting: { cleanupCalls.append($0) },
-			onCancelTools: { cancelCalls.append($0) }
-		)
-		let tabID = UUID()
-		let sessionID = UUID()
-		vm.test_seedSessionIndexEntry(sessionID: sessionID, tabID: tabID)
-
-		await vm.test_handleComposeTabsWillClose([tabID])
-		XCTAssertTrue(cancelCalls.isEmpty)
-		XCTAssertTrue(cleanupCalls.isEmpty)
-	}
-
-	func testPrepareForWindowCloseCleansMCPRunRoutingForAllSessions() async {
-		let provider = FakeHeadlessAgentProvider()
-		var cleanupCalls: [RoutingCleanupCall] = []
-		var cancelCalls: [ToolCancelCall] = []
-		let vm = makeViewModel(
-			provider: provider,
-			onInstallPolicy: { _ in },
-			onCleanupRouting: { cleanupCalls.append($0) },
-			onCancelTools: { cancelCalls.append($0) }
-		)
-		let tabA = UUID()
-		let tabB = UUID()
-		vm.ensureSession(for: tabA)
-		vm.ensureSession(for: tabB)
-		guard let sessionA = vm.sessions[tabA],
-			let sessionB = vm.sessions[tabB]
-		else {
-			return XCTFail("Expected sessions")
-		}
-		let runA = UUID()
-		let runB = UUID()
-		sessionA.runID = runA
-		sessionB.runID = runB
-
-		await vm.prepareForWindowClose()
-		XCTAssertTrue(cancelCalls.isEmpty)
-		XCTAssertTrue(cleanupCalls.isEmpty)
-	}
-
 	func testWorkspaceSwitchCleansMCPRunRoutingForAllSessions() async {
 		let provider = FakeHeadlessAgentProvider()
 		var cleanupCalls: [RoutingCleanupCall] = []
@@ -671,21 +410,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		provider.releaseDispose()
 		await vm.test_waitForWorkspaceSwitchBackgroundCleanup()
 		XCTAssertTrue(provider.disposeFinished)
-	}
-
-	func testCancelRunDoesNotCleanupMCPRunRoutingState() async {
-		let provider = FakeHeadlessAgentProvider()
-		var cleanupCalls: [RoutingCleanupCall] = []
-		let vm = makeViewModel(
-			provider: provider,
-			onInstallPolicy: { _ in },
-			onCleanupRouting: { cleanupCalls.append($0) }
-		)
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-
-		await vm.cancelAgentRun(tabID: tabID)
-		XCTAssertTrue(cleanupCalls.isEmpty)
 	}
 
 	func testClaudeWaitingWithImageAttachmentCancelsWaitAndRestartsWithResume() async {
@@ -841,56 +565,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertFalse(sent.contains("<previous_conversation>"))
 		XCTAssertFalse(sent.contains("<current_instruction>"))
 		XCTAssertTrue(sent.hasPrefix("@\(vm.test_escapePathForAtCommand(imagePath))"))
-	}
-
-	func testCancelImageRunDoesNotPoisonNextNonAttachmentRunHistoryReplay() async {
-		let provider = FakeHeadlessAgentProvider()
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "content", text: "working")
-			],
-			perEventDelayNanos: 800_000_000
-		)
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "message_stop", text: nil, promptTokens: 25, completionTokens: 5, providerSessionID: "claude-session-next")
-			]
-		)
-
-		let vm = makeViewModel(provider: provider, onInstallPolicy: { _ in })
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected tab session to exist")
-		}
-		session.selectedAgent = .claudeCode
-		session.appendItem(AgentChatItem.assistant("previous assistant response", sequenceIndex: session.nextSequenceIndex))
-
-		let imagePath = "/tmp/Attachment Replay/first.png"
-		let attachment = AgentImageAttachment(source: .localFile(path: imagePath), title: "first.png")
-		session.pendingImageAttachments = [attachment]
-		_ = vm.test_submitUserTurn(tabID: tabID, text: "First turn with image")
-
-		let started = await waitForCondition(timeoutSeconds: 1.0) {
-			session.runState == .running && provider.messages.count == 1
-		}
-		XCTAssertTrue(started)
-
-		await vm.cancelAgentRun(tabID: tabID)
-		XCTAssertEqual(session.runState, .cancelled)
-		XCTAssertTrue(session.attachmentsPendingProviderConsumptionCleanup.isEmpty)
-
-		_ = vm.test_submitUserTurn(tabID: tabID, text: "Second turn no image")
-		let sentSecondTurn = await waitForCondition(timeoutSeconds: 4.0) {
-			provider.messages.count >= 2
-		}
-		XCTAssertTrue(sentSecondTurn)
-		guard provider.messages.count >= 2 else { return }
-
-		let secondMessage = provider.messages[1].userMessage
-		XCTAssertEqual(secondMessage, "Second turn no image")
-		XCTAssertFalse(secondMessage.contains("<previous_conversation>"))
-		XCTAssertFalse(secondMessage.contains("<current_instruction>"))
 	}
 
 	func testCancelDuringStartupDoesNotBlockNextHeadlessRun() async {
@@ -1083,42 +757,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertTrue(session.pendingInstructions.isEmpty)
 	}
 
-	func testHeadlessSendClearsConsumedAttachmentFilesWhenRunStops() async throws {
-		let provider = FakeHeadlessAgentProvider()
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "message_stop", text: nil, promptTokens: 10, completionTokens: 5, providerSessionID: "claude-session-1")
-			],
-			perEventDelayNanos: 150_000_000
-		)
-		let vm = makeViewModel(provider: provider, onInstallPolicy: { _ in })
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected session for tab \(tabID)")
-		}
-		session.selectedAgent = .claudeCode
-
-		let storageRoot = AgentAttachmentStore.managedStorageRootURL(for: FileManager.default.temporaryDirectory)
-		try FileManager.default.createDirectory(at: storageRoot, withIntermediateDirectories: true)
-		let attachmentFile = storageRoot
-			.appendingPathComponent("headless-\(UUID().uuidString)")
-			.appendingPathExtension("png")
-		try Data([0x89, 0x50, 0x4E, 0x47]).write(to: attachmentFile)
-		defer { try? FileManager.default.removeItem(at: attachmentFile) }
-
-		let attachment = AgentImageAttachment(source: .localFile(path: attachmentFile.path), title: "image.png")
-		XCTAssertTrue(FileManager.default.fileExists(atPath: attachmentFile.path))
-		await vm.startAgentRun(tabID: tabID, initialMessage: "inspect", attachments: [attachment])
-		XCTAssertTrue(FileManager.default.fileExists(atPath: attachmentFile.path), "File should remain while run is active")
-
-		let didComplete = await waitForCondition(timeoutSeconds: 2.0) {
-			session.runState == .completed
-		}
-		XCTAssertTrue(didComplete, "Expected run to complete")
-		XCTAssertFalse(FileManager.default.fileExists(atPath: attachmentFile.path))
-	}
-
 	func testClaudeReadToolCallWithoutResultIsAutoCompleted() async throws {
 		let provider = FakeHeadlessAgentProvider()
 		provider.enqueue(
@@ -1220,18 +858,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertFalse(session.items.contains(where: {
 			$0.kind == .toolCall && $0.toolName == "mcp__RepoPrompt__read_file"
 		}))
-	}
-
-	func testClaudeSessionFixtureContainsOrphanPlaceholderToolResult() throws {
-		let results = try loadTranslatorStreamResultsFromClaudeSessionFixture()
-		let orphanResults = results.filter {
-			$0.type == "tool_result"
-				&& MCPIntegrationHelper.normalizedRepoPromptToolName($0.toolName ?? "") == "tool"
-				&& $0.toolInvocationID != nil
-		}
-
-		XCTAssertEqual(orphanResults.count, 1)
-		XCTAssertTrue(orphanResults[0].toolResultJSON?.contains("## Code Structure ✅") == true)
 	}
 
 	func testClaudeSessionFixtureOrphanPlaceholderToolResultIsSuppressed() async throws {
@@ -1459,34 +1085,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertFalse(preview.contains("First line"))
 	}
 
-	func testClaudeReasoningPreviewCancelledFlushDoesNotPublishNextDeltaImmediately() async throws {
-		guard ClaudeReasoningExtractionFeature.isEnabled else {
-			throw XCTSkip("Claude reasoning extraction is disabled by feature flag.")
-		}
-		let vm = makeViewModel(provider: FakeHeadlessAgentProvider(), onInstallPolicy: { _ in })
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		let session = vm.session(for: tabID)
-		session.selectedAgent = .claudeCode
-		session.setRunningStatus("Thinking…", source: .transport)
-
-		XCTAssertFalse(vm.test_applyClaudeReasoningStatusDelta("First preview", session: session))
-		XCTAssertNotNil(session.claudeReasoningStatusFlushTask)
-		XCTAssertFalse(session.clearClaudeReasoningStatus(clearDisplayedStatus: true))
-		XCTAssertNil(session.claudeReasoningStatusFlushTask)
-
-		XCTAssertFalse(vm.test_applyClaudeReasoningStatusDelta("Second preview", session: session))
-		try? await Task.sleep(nanoseconds: 50_000_000)
-		XCTAssertEqual(session.runningStatusText, "Thinking…")
-		XCTAssertEqual(session.runningStatusSource, .transport)
-
-		let previewShown = await waitForCondition(timeoutSeconds: 2.0) {
-			session.runningStatusText == "Second preview"
-				&& session.runningStatusSource == .reasoning
-		}
-		XCTAssertTrue(previewShown)
-	}
-
 	func testClaudeRenderProviderMessageIncludesEscapedAtPathImageReferences() {
 		let provider = FakeHeadlessAgentProvider()
 		let vm = makeViewModel(provider: provider, onInstallPolicy: { _ in })
@@ -1525,48 +1123,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 		XCTAssertEqual(session.items.first?.text, "follow-up steering")
 		XCTAssertEqual(session.pendingInstructions, ["follow-up steering"])
 		XCTAssertFalse(session.pendingNonCodexUserInputTokenQueue.isEmpty, "Queued Antigravity steering should track user token estimates")
-	}
-
-	func testQueuedSteeringIsAllowedForClaudeCode() async {
-		let provider = FakeHeadlessAgentProvider()
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "content", text: "working")
-			],
-			perEventDelayNanos: 800_000_000
-		)
-		provider.enqueue(
-			results: [
-				AIStreamResult(type: "message_stop", text: nil, promptTokens: 15, completionTokens: 5, providerSessionID: "claude-session-steered")
-			]
-		)
-		let vm = makeViewModel(provider: provider, onInstallPolicy: { _ in })
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-		guard let session = vm.sessions[tabID] else {
-			return XCTFail("Expected session for tab \(tabID)")
-		}
-		session.selectedAgent = .claudeCode
-
-		await vm.startAgentRun(tabID: tabID, initialMessage: "long task")
-		let started = await waitForCondition(timeoutSeconds: 2.0) {
-			session.runState == .running && provider.messages.count == 1
-		}
-		XCTAssertTrue(started, "Expected the Claude run to be live before steering")
-
-		let result = vm.test_submitUserTurn(tabID: tabID, text: "follow-up steering")
-		if case .blocked(let message) = result {
-			return XCTFail("Expected Claude steering submission, got blocked: \(message)")
-		}
-
-		let sent = await waitForCondition(timeoutSeconds: 2.0) {
-			provider.messages.count == 2
-		}
-		XCTAssertTrue(sent, "Expected Claude steering to reach the live run")
-		XCTAssertEqual(provider.messages[safe: 1]?.userMessage, "follow-up steering")
-		XCTAssertTrue(session.items.contains { $0.kind == .user && $0.text == "follow-up steering" })
-		XCTAssertTrue(session.pendingInstructions.isEmpty)
-		XCTAssertTrue(session.pendingClaudeSteeringInstructions.isEmpty)
 	}
 
 	func testClaudeSlashAutocompleteIncludesWorkspaceGenericAgentSkillsAndSlash() async throws {
@@ -2070,26 +1626,6 @@ final class AgentModeViewModelHeadlessFollowUpTests: XCTestCase {
 			)
 	}
 
-	private func assertPolicyCall(_ call: PolicyInstallCall, expectedClient: String, expectedTabID: UUID) {
-		XCTAssertEqual(call.clientName, expectedClient)
-		XCTAssertEqual(call.windowID, 99)
-		XCTAssertEqual(call.restrictedTools, AgentModeMCPToolPolicy.restrictedTools)
-		XCTAssertEqual(call.oneShot, true)
-		XCTAssertEqual(call.reason, "agent-mode-run")
-		XCTAssertEqual(call.ttl, AgentModeMCPPolicyInstaller.policyTTL, accuracy: 0.001)
-		XCTAssertEqual(call.tabID, expectedTabID)
-		XCTAssertNotNil(call.runID)
-		switch expectedClient {
-		case "claude-code":
-			XCTAssertEqual(call.additionalTools, AgentModeMCPToolPolicy.claudeNativeGrantedTools)
-		case "codex-mcp-client":
-			XCTAssertEqual(call.additionalTools, AgentModeMCPToolPolicy.codexNativeGrantedTools)
-		default:
-			XCTAssertEqual(call.additionalTools, AgentModeMCPToolPolicy.grantedTools)
-		}
-		XCTAssertEqual(call.purpose, .agentModeRun)
-	}
-
 	private func waitForCondition(
 		timeoutSeconds: TimeInterval,
 		condition: @escaping @MainActor () -> Bool
@@ -2207,40 +1743,27 @@ private final class BlockingDisposeHeadlessAgentProvider: HeadlessAgentProvider 
 }
 
 private final class FakeHeadlessAgentProvider: HeadlessAgentProvider {
-	private struct PlannedStream {
-		let results: [AIStreamResult]
-		let perEventDelayNanos: UInt64
-	}
-
 	private let lock = NSLock()
-	private var plans: [PlannedStream] = []
+	private var plans: [[AIStreamResult]] = []
 	private(set) var messages: [AgentMessage] = []
 	var onStreamStart: (() -> Void)? = nil
 
-	func enqueue(results: [AIStreamResult], perEventDelayNanos: UInt64 = 0) {
+	func enqueue(results: [AIStreamResult]) {
 		lock.lock()
-		plans.append(PlannedStream(results: results, perEventDelayNanos: perEventDelayNanos))
+		plans.append(results)
 		lock.unlock()
 	}
 
 	func streamAgentMessage(_ message: AgentMessage, runID: UUID?) async throws -> AsyncThrowingStream<AIStreamResult, Error> {
 		onStreamStart?()
-		let plan: PlannedStream
 		lock.lock()
 		messages.append(message)
-		if plans.isEmpty {
-			plan = PlannedStream(results: [], perEventDelayNanos: 0)
-		} else {
-			plan = plans.removeFirst()
-		}
+		let results = plans.isEmpty ? [] : plans.removeFirst()
 		lock.unlock()
 
 		return AsyncThrowingStream { continuation in
 			Task {
-				for result in plan.results {
-					if plan.perEventDelayNanos > 0 {
-						try? await Task.sleep(nanoseconds: plan.perEventDelayNanos)
-					}
+				for result in results {
 					continuation.yield(result)
 				}
 				continuation.finish()

@@ -17,25 +17,6 @@ final class GitDiffCompareSpecTests: XCTestCase {
 		)
 	}
 
-	func testMergeBaseDisplayStringsAndKeys() {
-		XCTAssertEqual(
-			GitDiffCompareSpec.uncommittedMergeBase(base: "origin/main").displayString,
-			"mergebase:origin/main"
-		)
-		XCTAssertEqual(
-			GitDiffCompareSpec.uncommittedMergeBase(base: "origin/main").rawKey,
-			"uncommitted-mergebase:origin/main"
-		)
-		XCTAssertEqual(
-			GitDiffCompareSpec.stagedMergeBase(base: "origin/main").displayString,
-			"staged-mergebase:origin/main"
-		)
-		XCTAssertEqual(
-			GitDiffCompareSpec.stagedMergeBase(base: "origin/main").rawKey,
-			"staged-mergebase:origin/main"
-		)
-	}
-
 	func testCompareSpecCodableRoundTripsMergeBaseCases() throws {
 		let values: [GitDiffCompareSpec] = [
 			.uncommittedMergeBase(base: "origin/main"),

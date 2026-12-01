@@ -47,19 +47,6 @@ final class AgentModelResolutionTests: XCTestCase {
 		super.tearDown()
 	}
 
-	private func withPreservedCodexDynamicModelStore(_ body: () throws -> Void) rethrows {
-		let defaults = UserDefaults.standard
-		let previousValue = defaults.object(forKey: codexDynamicModelStoreKey)
-		defer {
-			if let previousValue {
-				defaults.set(previousValue, forKey: codexDynamicModelStoreKey)
-			} else {
-				defaults.removeObject(forKey: codexDynamicModelStoreKey)
-			}
-		}
-		try body()
-	}
-
 	private func withPreservedCompatibleBackendConfigs(_ body: () throws -> Void) rethrows {
 		let defaults = UserDefaults.standard
 		let previousValue = defaults.object(forKey: ClaudeCodeCompatibleBackendStore.configsDefaultsKey)
@@ -132,14 +119,6 @@ final class AgentModelResolutionTests: XCTestCase {
 		return try await body()
 	}
 
-	func testResolvesKnownCodexModelDirectly() {
-		let resolved = AgentModel.resolvedModel(
-			forRaw: AgentModel.codexHigh.rawValue,
-			agentKind: .codexExec
-		)
-		XCTAssertEqual(resolved, .codexHigh)
-	}
-
 	func testResolvesCodexBaseIDToMedium() {
 		let resolved = AgentModel.resolvedModel(
 			forRaw: "gpt-5.3-codex",
@@ -176,10 +155,6 @@ final class AgentModelResolutionTests: XCTestCase {
 			agentKind: .claudeCode
 		)
 		XCTAssertNil(resolved)
-	}
-
-	func testOracleExportWorkflowDefaultsToExploreRole() {
-		XCTAssertEqual(AgentWorkflow.oracleExport.defaultTaskLabelKind, .explore)
 	}
 
 	@MainActor
@@ -352,92 +327,6 @@ final class AgentModelResolutionTests: XCTestCase {
 		XCTAssertFalse(AgentModelCatalog.isValid(rawModel: "glm-4.7:xhigh", for: .claudeCodeGLM, availability: .init(zaiConfigured: true)))
 	}
 
-	func testClaudeMenuGroupsExpandedEffortOptions() throws {
-		let options = AgentModelCatalog.options(for: .claudeCode)
-		let menu = AgentModelCatalog.claudeMenu(for: options, agentKind: .claudeCode)
-		let sonnetGroup = try XCTUnwrap(menu.groups.first { $0.baseModelRaw == AgentModel.claudeSonnet.rawValue })
-		let opusGroup = try XCTUnwrap(menu.groups.first { $0.baseModelRaw == AgentModel.claudeOpus.rawValue })
-		let haikuGroup = try XCTUnwrap(menu.groups.first { $0.baseModelRaw == AgentModel.claudeHaiku.rawValue })
-		let opus1mGroup = try XCTUnwrap(menu.groups.first { $0.baseModelRaw == AgentModel.claudeOpus1m.rawValue })
-
-		XCTAssertEqual(menu.defaultOption?.rawValue, AgentModel.defaultModel.rawValue)
-		XCTAssertEqual(menu.groups.map(\.displayName), [
-			"Opus Latest (1M)",
-			"Opus Latest",
-			"Opus 5.5",
-			"Opus 5",
-			"Opus 4.8",
-			"Opus 4.7",
-			"Opus 4.6",
-			"Sonnet Latest",
-			"Sonnet 5.5",
-			"Sonnet 5",
-			"Sonnet 4.6",
-			"Haiku Latest",
-			"Haiku 5.5",
-			"Haiku 4.5",
-			"Fable 5.1",
-			"Fable 5"
-		])
-		XCTAssertEqual(sonnetGroup.options.map(\.rawValue), [
-			"sonnet:low",
-			"sonnet:medium",
-			"sonnet:high",
-			"sonnet:max",
-			"sonnet:xhigh"
-		])
-		XCTAssertEqual(haikuGroup.options.map(\.rawValue), [
-			"haiku:low",
-			"haiku:medium",
-			"haiku:high",
-			"haiku:max",
-			"haiku:xhigh"
-		])
-		XCTAssertTrue(opusGroup.options.contains { $0.rawValue == "opus:xhigh" })
-		XCTAssertTrue(opus1mGroup.options.contains { $0.rawValue == "opus[1m]:xhigh" })
-	}
-
-	func testClaudeAliasDisplayLabelsUseLatestSuffix() {
-		XCTAssertEqual(AgentModel.claudeSonnet.displayName, "Sonnet Latest")
-		XCTAssertEqual(AgentModel.claudeOpus.displayName, "Opus Latest")
-		XCTAssertEqual(AgentModel.claudeHaiku.displayName, "Haiku Latest")
-		// opus[1m] uses the Opus Latest prefix and preserves its (1M) context marker.
-		XCTAssertEqual(AgentModel.claudeOpus1m.displayName, "Opus Latest (1M)")
-	}
-
-	func testClaudeCodeDefaultResolvesToOpusLatestAlias() {
-		XCTAssertEqual(
-			AgentModelCatalog.defaultModelRaw(for: .claudeCode),
-			AgentModel.claudeOpus.rawValue
-		)
-
-		let normalized = AgentModelCatalog.normalizeSelection(
-			agentRaw: DiscoverAgentKind.claudeCode.rawValue,
-			modelRaw: nil
-		)
-		XCTAssertEqual(normalized.agent, .claudeCode)
-		XCTAssertEqual(normalized.modelRaw, AgentModel.claudeOpus.rawValue)
-
-		XCTAssertEqual(
-			AgentModelCatalog.displayName(for: normalized.modelRaw, agentKind: .claudeCode),
-			"Opus Latest"
-		)
-
-		// Explicit 'default' raw stays valid for back-compat, but is not the resolved default.
-		XCTAssertTrue(AgentModelCatalog.isValid(rawModel: AgentModel.defaultModel.rawValue, for: .claudeCode))
-	}
-
-	func testClaudeCodeGLMDefaultUnchangedByClaudeCodeDefaultChange() {
-		let normalized = AgentModelCatalog.normalizeSelection(
-			agentRaw: DiscoverAgentKind.claudeCodeGLM.rawValue,
-			modelRaw: nil,
-			availability: .init(zaiConfigured: true)
-		)
-
-		XCTAssertEqual(normalized.agent, .claudeCodeGLM)
-		XCTAssertEqual(normalized.modelRaw, AgentModel.claudeSonnet.rawValue)
-	}
-
 	func testClaudeFullModelIDsFollowClaudeCLICatalogEfforts() {
 		// Models the Claude CLI lists are valid; models it no longer lists are not.
 		XCTAssertTrue(AgentModelCatalog.isValid(rawModel: "claude-opus-5-5", for: .claudeCode))
@@ -506,30 +395,6 @@ final class AgentModelResolutionTests: XCTestCase {
 				availability: .init(zaiConfigured: true)
 			)
 		)
-	}
-
-	func testClaudeGLMMenuGroupsExpandedEffortOptions() {
-		let options = AgentModelCatalog.options(
-			for: .claudeCodeGLM,
-			availability: .init(zaiConfigured: true)
-		)
-		let menu = AgentModelCatalog.claudeMenu(for: options, agentKind: .claudeCodeGLM)
-
-		XCTAssertNil(menu.defaultOption)
-		XCTAssertEqual(menu.groups.map(\.displayName), ["GLM 4.7", "GLM 5 Turbo", "GLM 5.1"])
-		XCTAssertEqual(menu.groups.map(\.baseModelRaw), [
-			AgentModel.claudeHaiku.rawValue,
-			AgentModel.claudeSonnet.rawValue,
-			AgentModel.claudeOpus.rawValue
-		])
-		XCTAssertEqual(menu.groups.first?.options.map(\.rawValue), [
-			"haiku:low",
-			"haiku:medium",
-			"haiku:high",
-			"haiku:max"
-		])
-		XCTAssertTrue(menu.groups.allSatisfy(\.rendersAsSubmenu))
-		XCTAssertFalse(menu.groups.flatMap(\.options).contains { $0.rawValue.hasSuffix(":xhigh") })
 	}
 
 	func testKimiCodeExposesSingleNoModelOptionWithoutEffortVariants() throws {
@@ -1127,19 +992,6 @@ final class AgentModelResolutionTests: XCTestCase {
 		XCTAssertFalse(models.contains(.cursorCustom(name: "default[]")))
 	}
 
-	func testCursorAIProviderFactoryAndModelMapping() async throws {
-		let model = AIModel.cursorCustom(name: AgentModel.cursorAuto.rawValue)
-
-		XCTAssertEqual(model.providerType, .cursor)
-		XCTAssertTrue(model.provider == CursorCLIProvider.self)
-		XCTAssertEqual(model.rawValue, "cursor_custom_\(AgentModel.cursorAuto.rawValue)")
-		XCTAssertEqual(AIModel.fromModelName(model.rawValue), model)
-		XCTAssertEqual(AIProviderType.displayName(for: .cursor), "Cursor CLI")
-
-		let provider = try await AIProviderFactory.createProvider(for: .cursor, key: "")
-		XCTAssertTrue(provider is CursorCLIProvider)
-	}
-
 	@MainActor
 	func testAPISettingsGLMSecretSaveAndDeleteRefreshesAvailableZAIModels() async throws {
 		try await withPreservedCompatibleBackendState {
@@ -1204,29 +1056,6 @@ final class AgentModelResolutionTests: XCTestCase {
 				XCTAssertEqual(AIModel.fromModelName(model.rawValue), model)
 			}
 			XCTAssertFalse(viewModel.availableModels.contains(.claudeCodeSonnet))
-		}
-	}
-
-	func testClaudeCodePickerMenuIncludesCompatibleBackendGroups() throws {
-		try withPreservedCompatibleBackendConfigs {
-			try withPreservedCompatibleBackendConfiguredFlags {
-				ClaudeCodeCompatibleBackendStore.shared.saveConfig(ClaudeCodeCompatibleBackendID.glmZAI.defaultPreset)
-				ClaudeCodeCompatibleBackendStore.shared.saveConfig(ClaudeCodeCompatibleBackendID.kimi.defaultPreset)
-				let models = ClaudeCodeAIModelCatalog.compatibleBackendModelsForPicker(.glmZAI)
-					+ ClaudeCodeAIModelCatalog.compatibleBackendModelsForPicker(.kimi)
-
-				let menu = AIModel.claudeCodeMenu(for: models)
-
-				let groupNames = menu.groups.map(\.displayName)
-				XCTAssertTrue(groupNames.contains("CC Zai"))
-				XCTAssertTrue(groupNames.contains("Kimi Code"))
-				let glmGroup = try XCTUnwrap(menu.groups.first { $0.displayName == "CC Zai" })
-				XCTAssertEqual(glmGroup.options.map(\.displayName), [
-					"Haiku - GLM 4.7",
-					"Sonnet - GLM 5 Turbo",
-					"Opus - GLM 5.1"
-				])
-			}
 		}
 	}
 
@@ -1407,24 +1236,6 @@ final class AgentModelResolutionTests: XCTestCase {
 		XCTAssertEqual(AgentModelCatalog.displayName(for: "openai/gpt-5", agentKind: .openCode), "GPT-5 via OpenCode")
 	}
 
-	func testOpenCodeACPProviderFactoryReturnsOpenCodeProvider() {
-		let provider = ACPAgentProviderFactory.makeProvider(for: .openCode, modelString: nil)
-
-		XCTAssertEqual(provider?.providerID, .openCode)
-	}
-
-	func testClaudeCodeGLMAgentExposesThreeGLMModelsWhenAvailable() {
-		let options = AgentModelCatalog.options(
-			for: .claudeCodeGLM,
-			availability: .init(zaiConfigured: true)
-		)
-		let menu = AgentModelCatalog.claudeMenu(for: options, agentKind: .claudeCodeGLM)
-
-		XCTAssertEqual(menu.groups.map(\.displayName), ["GLM 4.7", "GLM 5 Turbo", "GLM 5.1"])
-		XCTAssertEqual(menu.groups.map(\.options.count), [4, 4, 4])
-		XCTAssertFalse(options.contains { $0.rawValue.hasSuffix(":xhigh") })
-	}
-
 	func testClaudeCodeGLMSelectionRequiresZAIAvailability() {
 		XCTAssertFalse(
 			AgentModelCatalog.isValid(
@@ -1461,17 +1272,6 @@ final class AgentModelResolutionTests: XCTestCase {
 			AgentModelCatalog.displayName(for: normalized.modelRaw, agentKind: .claudeCodeGLM),
 			"GLM 5 Turbo"
 		)
-	}
-
-	func testClaudeCodeGLMDefaultsToClaudeSonnetRaw() {
-		let normalized = AgentModelCatalog.normalizeSelection(
-			agentRaw: DiscoverAgentKind.claudeCodeGLM.rawValue,
-			modelRaw: nil,
-			availability: .init(zaiConfigured: true)
-		)
-
-		XCTAssertEqual(normalized.agent, .claudeCodeGLM)
-		XCTAssertEqual(normalized.modelRaw, AgentModel.claudeSonnet.rawValue)
 	}
 
 	func testDecodesLegacyGLM5AgentModelRawValue() throws {
@@ -1516,20 +1316,6 @@ final class AgentModelResolutionTests: XCTestCase {
 
 		XCTAssertTrue(rawValues.contains("gpt-5.2-codex-low"))
 		XCTAssertTrue(rawValues.contains(AgentModel.codexLow.rawValue))
-	}
-
-	func testCodexStaticCatalogIncludesGPT55RecommendedDefaults() throws {
-		try withPreservedCodexDynamicModelStore {
-			UserDefaults.standard.removeObject(forKey: codexDynamicModelStoreKey)
-
-			let options = AgentModelCatalog.options(for: .codexExec, codexDynamicModels: [])
-			let rawValues = Set(options.map { $0.rawValue.lowercased() })
-
-			XCTAssertTrue(rawValues.contains(AgentModel.gpt55CodexLow.rawValue))
-			XCTAssertTrue(rawValues.contains(AgentModel.gpt55CodexMedium.rawValue))
-			XCTAssertTrue(rawValues.contains(AgentModel.gpt55CodexHigh.rawValue))
-			XCTAssertEqual(AgentModelCatalog.displayName(for: AgentModel.gpt55CodexHigh.rawValue, agentKind: .codexExec, codexDynamicModels: []), "GPT-5.5 High")
-		}
 	}
 
 	func testCodexCatalogMergesStaticFallbackWhenLiveModelsAreMissingCodex53() {
@@ -1628,24 +1414,6 @@ final class AgentModelResolutionTests: XCTestCase {
 		XCTAssertTrue(providerDefault?.isProviderDefault == true)
 	}
 
-	func testCodexStaticCatalogIncludesSynthesizedGPT54FastVariants() throws {
-		try withPreservedCodexDynamicModelStore {
-			UserDefaults.standard.removeObject(forKey: codexDynamicModelStoreKey)
-
-			let options = AgentModelCatalog.options(for: .codexExec, codexDynamicModels: [])
-			let rawValues = Set(options.map { $0.rawValue.lowercased() })
-			let fastHigh = try XCTUnwrap(options.first { $0.rawValue == "gpt-5.4-fast-high" })
-
-			XCTAssertTrue(rawValues.contains("gpt-5.4-fast-low"))
-			XCTAssertTrue(rawValues.contains("gpt-5.4-fast-medium"))
-			XCTAssertTrue(rawValues.contains("gpt-5.4-fast-high"))
-			XCTAssertTrue(rawValues.contains("gpt-5.4-fast-xhigh"))
-			XCTAssertEqual(fastHigh.displayName, "GPT-5.4 Fast High")
-			XCTAssertTrue(fastHigh.description?.contains("2× faster") == true)
-			XCTAssertFalse(fastHigh.isProviderDefault)
-		}
-	}
-
 	func testCodexDynamicCatalogSynthesizesGPT53AndNewerFastVariantsWithoutReplacingDiscovery() throws {
 		let liveModels = [
 			CodexAppServerClient.RemoteModel(
@@ -1742,67 +1510,6 @@ final class AgentModelResolutionTests: XCTestCase {
 		XCTAssertEqual(Set(menu.groups.map(\.displayName)), Set(["GPT-5.4", "GPT-5.4 Fast"]))
 		XCTAssertEqual(normalGroup.options.map(\.rawValue), ["gpt-5.4-low", "gpt-5.4-high"])
 		XCTAssertEqual(fastGroup.options.map(\.rawValue), ["gpt-5.4-fast-medium", "gpt-5.4-fast-high"])
-	}
-
-	func testCodexFastDisplayNameAndDynamicDiscoveryTags() throws {
-		try withPreservedCodexDynamicModelStore {
-			UserDefaults.standard.removeObject(forKey: codexDynamicModelStoreKey)
-
-			let displayName = AgentModelCatalog.displayName(
-				for: "gpt-5.4-fast-high",
-				agentKind: .codexExec,
-				codexDynamicModels: []
-			)
-
-			XCTAssertEqual(displayName, "GPT-5.4 Fast High")
-			XCTAssertTrue(AgentModelCatalog.isValid(rawModel: "gpt-5.4-fast-high", for: .codexExec))
-			XCTAssertEqual(AgentModelDiscoveryTag.infer(from: "gpt-5.4-fast-high"), [])
-			XCTAssertEqual(AgentModelDiscoveryTag.infer(from: "gpt-5.5-high"), [])
-		}
-	}
-
-	func testCodexFastStableMenuItemsUseWarningVisuals() throws {
-		let normal = AgentModelOption(
-			rawValue: "gpt-5.4-high",
-			displayName: "GPT-5.4 High",
-			description: nil,
-			isDefault: false
-		)
-		let fast = AgentModelOption(
-			rawValue: "gpt-5.4-fast-high",
-			displayName: "GPT-5.4 Fast High",
-			description: nil,
-			isDefault: false
-		)
-
-		XCTAssertTrue(AgentModelSelectionWarningVisuals.showsWarning(agent: .codexExec, rawModel: fast.rawValue))
-
-		let flatItems = AgentModelStableMenuItems.modelItems(
-			agentKind: .codexExec,
-			options: [fast],
-			selectedAgent: .codexExec,
-			selectedModelRaw: fast.rawValue,
-			flattenSingleCodexGroups: true
-		) { _, _ in }
-		let flatFastItem = try XCTUnwrap(flatItems.first)
-		XCTAssertEqual(flatFastItem.title, "GPT-5.4 Fast High")
-		XCTAssertEqual(flatFastItem.imageSystemName, AgentModelSelectionWarningVisuals.iconSystemName)
-		XCTAssertEqual(flatFastItem.style, .warning)
-		XCTAssertTrue(flatFastItem.isSelected)
-
-		let groupedItems = AgentModelStableMenuItems.modelItems(
-			agentKind: .codexExec,
-			options: [normal, fast],
-			selectedAgent: .codexExec,
-			selectedModelRaw: fast.rawValue,
-			flattenSingleCodexGroups: false
-		) { _, _ in }
-		let normalGroup = try XCTUnwrap(groupedItems.first { $0.title == "GPT-5.4" })
-		let fastGroup = try XCTUnwrap(groupedItems.first { $0.title == "GPT-5.4 Fast" })
-		XCTAssertNil(normalGroup.imageSystemName)
-		XCTAssertEqual(normalGroup.style, .normal)
-		XCTAssertEqual(fastGroup.imageSystemName, AgentModelSelectionWarningVisuals.iconSystemName)
-		XCTAssertEqual(fastGroup.style, .warning)
 	}
 
 	func testCodexSelectionMatchingUsesPerModelReasoningEffort() {

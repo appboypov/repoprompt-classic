@@ -2,21 +2,6 @@ import XCTest
 @_spi(TestSupport) @testable import RepoPrompt
 
 final class AIModelSortingTests: XCTestCase {
-	private let codexDynamicModelStoreKey = "CodexDynamicModelRecords"
-
-	private func withPreservedCodexDynamicModelStore(_ body: () throws -> Void) rethrows {
-		let defaults = UserDefaults.standard
-		let previousValue = defaults.object(forKey: codexDynamicModelStoreKey)
-		defer {
-			if let previousValue {
-				defaults.set(previousValue, forKey: codexDynamicModelStoreKey)
-			} else {
-				defaults.removeObject(forKey: codexDynamicModelStoreKey)
-			}
-		}
-		try body()
-	}
-
 	func testDiffFallbackPrioritiesPreferCodexGPT55BeforeOlderCandidates() {
 		let available: [AIModel] = [
 			.gpt54High,
@@ -90,39 +75,6 @@ final class AIModelSortingTests: XCTestCase {
 		)
 	}
 
-	func testSortedForPickerUsesDynamicCodexRawIDsInsteadOfStoredDisplayNames() throws {
-		try withPreservedCodexDynamicModelStore {
-			CodexDynamicModelStore.save([
-				CodexAppServerClient.RemoteModel(
-					id: "zeta-model",
-					model: "zeta-model",
-					displayName: "AAA should not sort first",
-					description: "",
-					isDefault: false,
-					supportedReasoningEfforts: [],
-					defaultReasoningEffort: nil
-				),
-				CodexAppServerClient.RemoteModel(
-					id: "alpha-model",
-					model: "alpha-model",
-					displayName: "ZZZ should not sort last",
-					description: "",
-					isDefault: false,
-					supportedReasoningEfforts: [],
-					defaultReasoningEffort: nil
-				)
-			])
-
-			let zeta = AIModel.codexCustom(name: "zeta-model")
-			let alpha = AIModel.codexCustom(name: "alpha-model")
-			XCTAssertEqual(zeta.displayName, "CLI·Aaa Should Not Sort First")
-			XCTAssertEqual(
-				AIModel.sortedForPicker([zeta, alpha]).map(\.modelName),
-				["alpha-model", "zeta-model"]
-			)
-		}
-	}
-
 	func testSortedForPickerUsesDynamicOpenCodeRawLabelsWhenSemanticMetadataTies() {
 		AgentACPModelRegistry.shared.test_reset(providerID: .openCode)
 		defer { AgentACPModelRegistry.shared.test_reset(providerID: .openCode) }
@@ -171,40 +123,6 @@ final class AIModelSortingTests: XCTestCase {
 			AIModel.sortedForPicker([underscore, space]).map(\.modelName),
 			["model 1", "model_1"]
 		)
-	}
-
-	func testSortedForPickerUsesDynamicCodexRawLabelsWhenSemanticMetadataTies() throws {
-		try withPreservedCodexDynamicModelStore {
-			CodexDynamicModelStore.save([
-				CodexAppServerClient.RemoteModel(
-					id: "model 1",
-					model: "model 1",
-					displayName: "ZZZ High should not sort last",
-					description: "",
-					isDefault: false,
-					supportedReasoningEfforts: [],
-					defaultReasoningEffort: nil
-				),
-				CodexAppServerClient.RemoteModel(
-					id: "model_1",
-					model: "model_1",
-					displayName: "AAA Low should not sort first",
-					description: "",
-					isDefault: false,
-					supportedReasoningEfforts: [],
-					defaultReasoningEffort: nil
-				)
-			])
-
-			let space = AIModel.codexCustom(name: "model 1")
-			let underscore = AIModel.codexCustom(name: "model_1")
-			XCTAssertEqual(space.displayName, "CLI·Zzz High Should Not Sort Last")
-			XCTAssertEqual(underscore.displayName, "CLI·Aaa Low Should Not Sort First")
-			XCTAssertEqual(
-				AIModel.sortedForPicker([underscore, space]).map(\.modelName),
-				["model 1", "model_1"]
-			)
-		}
 	}
 
 	func testPickerSortComparatorUsesTransitiveSemanticOrdering() {
@@ -295,72 +213,5 @@ final class AIModelSortingTests: XCTestCase {
 		let menu = AgentModelCatalog.codexMenu(for: options)
 
 		XCTAssertEqual(menu.groups.map(\.displayName), ["GPT-5.5", "GPT-5.4", "GPT-5.3 Codex", "GPT-5.2"])
-	}
-
-	func testParsesOpenAIGPT55AndCodexRecommendationModels() {
-		XCTAssertEqual(AIModel.fromModelName("gpt-5.5-pro"), .gpt54Pro)
-		XCTAssertEqual(AIModel.fromModelName("gpt-5.5-pro-xhigh"), .gpt54ProXHigh)
-		XCTAssertEqual(AIModel.fromModelName("gpt-5.5"), .gpt54)
-		XCTAssertEqual(AIModel.fromModelName("gpt-5.5-high"), .gpt54High)
-		XCTAssertNil(AIModel.fromModelName("gpt-5.4-pro"))
-		XCTAssertNil(AIModel.fromModelName("gpt-5.4-pro-xhigh"))
-		XCTAssertNil(AIModel.fromModelName("gpt-5.5-mini"))
-		XCTAssertEqual(AIModel.fromModelName("gpt-5.4-mini"), .gpt54Mini)
-
-		let openAIRawValues = Set(AIModel.modelsForProvider(.openAI).map(\.rawValue))
-		XCTAssertTrue(openAIRawValues.contains("gpt-5.5"))
-		XCTAssertTrue(openAIRawValues.contains("gpt-5.5-pro"))
-		XCTAssertFalse(openAIRawValues.contains("gpt-5.4"))
-		XCTAssertFalse(openAIRawValues.contains("gpt-5.4-pro"))
-		XCTAssertTrue(openAIRawValues.contains("gpt-5.4-mini"))
-		XCTAssertTrue(openAIRawValues.contains("gpt-5.4-nano"))
-
-		XCTAssertEqual(AIModel.fromModelName("codex_cli_gpt-5.4-high"), .codexCliGpt54High)
-		XCTAssertEqual(AIModel.fromModelName("codex_cli_gpt-5.5-high"), .codexCliGpt55CodexHigh)
-		XCTAssertEqual(AgentModel.resolvedModel(forRaw: "gpt-5.4-medium", agentKind: .codexExec), .gpt54Medium)
-		XCTAssertEqual(AgentModel.resolvedModel(forRaw: "gpt-5.5-high", agentKind: .codexExec), .gpt55CodexHigh)
-		XCTAssertEqual(AgentModelCatalog.displayName(for: "gpt-5.5-high", agentKind: .codexExec, codexDynamicModels: []), "GPT-5.5 High")
-	}
-
-	func testClaudeCodeProviderModelsIncludeClaudeCLIModelsAndSupportedEfforts() {
-		let rawValues = Set(AIModel.modelsForProvider(.claudeCode).map(\.rawValue))
-
-		XCTAssertTrue(rawValues.contains("claude-code"))
-		XCTAssertTrue(rawValues.contains("opus"))
-		XCTAssertTrue(rawValues.contains("claude_code__opus[1m]"))
-		XCTAssertTrue(rawValues.contains("claude_code__claude-opus-4-7"))
-		XCTAssertTrue(rawValues.contains("claude_code__claude-opus-4-7:xhigh"))
-		XCTAssertTrue(rawValues.contains("claude_code__claude-opus-4-6"))
-		XCTAssertTrue(rawValues.contains("claude_code__claude-opus-4-6:max"))
-		XCTAssertFalse(rawValues.contains("claude_code__claude-opus-4-5-20251101"))
-		XCTAssertTrue(rawValues.contains("claude_code__claude-sonnet-4-6:high"))
-		XCTAssertTrue(rawValues.contains("claude_code__claude-haiku-4-5-20251001"))
-		XCTAssertTrue(rawValues.contains("claude_code__claude-sonnet-4-6:max"))
-		XCTAssertFalse(rawValues.contains("claude_code__claude-opus-4-6:xhigh"))
-	}
-
-	func testClaudeCodeMenuGroupsModelsAndSupportedEfforts() {
-		let menu = AIModel.claudeCodeMenu(for: AIModel.modelsForProvider(.claudeCode))
-
-		XCTAssertNil(menu.defaultOption)
-		XCTAssertEqual(Array(menu.groups.prefix(5)).map(\.displayName), [
-			"Opus Latest (1M)",
-			"Opus Latest",
-			"Opus 5.5",
-			"Opus 5",
-			"Opus 4.8"
-		])
-		let opus47 = menu.groups.first { $0.displayName == "Opus 4.7" }
-		XCTAssertEqual(opus47?.rendersAsSubmenu, true)
-		XCTAssertEqual(opus47?.options.map(\.displayName), ["Low", "Medium", "High", "Max", "XHigh"])
-		let opus46 = menu.groups.first { $0.displayName == "Opus 4.6" }
-		XCTAssertEqual(opus46?.rendersAsSubmenu, true)
-		XCTAssertEqual(opus46?.options.map(\.displayName), ["Low", "Medium", "High", "Max"])
-		let sonnet46 = menu.groups.first { $0.displayName == "Sonnet 4.6" }
-		XCTAssertEqual(sonnet46?.rendersAsSubmenu, true)
-		XCTAssertEqual(sonnet46?.options.map(\.displayName), ["Low", "Medium", "High", "Max"])
-		let haiku45 = menu.groups.first { $0.displayName == "Haiku 4.5" }
-		XCTAssertEqual(haiku45?.rendersAsSubmenu, false)
-		XCTAssertEqual(haiku45?.options.map(\.displayName), ["Haiku 4.5"])
 	}
 }

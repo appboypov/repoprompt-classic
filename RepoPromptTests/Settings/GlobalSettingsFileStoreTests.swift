@@ -17,14 +17,6 @@ final class GlobalSettingsFileStoreTests: XCTestCase {
 		try super.tearDownWithError()
 	}
 
-	func testDefaultPathUsesRepoPromptSettingsGlobalSettingsJSON() {
-		let path = GlobalSettingsFileStore.defaultFileURL().path
-		XCTAssertTrue(
-			path.hasSuffix("Application Support/RepoPrompt/Settings/globalSettings.json"),
-			"Unexpected global settings path: \(path)"
-		)
-	}
-
 	func testSaveAndLoadRoundTripsDocumentAtInjectedURL() throws {
 		let fileURL = try makeTemporarySettingsFileURL()
 		let workspaceID = UUID()

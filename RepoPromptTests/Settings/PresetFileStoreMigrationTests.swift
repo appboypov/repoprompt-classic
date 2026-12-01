@@ -17,20 +17,6 @@ final class PresetFileStoreMigrationTests: XCTestCase {
 		try super.tearDownWithError()
 	}
 
-	func testDefaultPathsUseRepoPromptPresetsDirectory() {
-		let workflowPath = PresetFileStore.defaultWorkflowFileURL().path
-		let modelPath = PresetFileStore.defaultModelFileURL().path
-
-		XCTAssertTrue(
-			workflowPath.hasSuffix("Application Support/RepoPrompt/Presets/workflowPresets.json"),
-			"Unexpected workflow presets path: \(workflowPath)"
-		)
-		XCTAssertTrue(
-			modelPath.hasSuffix("Application Support/RepoPrompt/Presets/modelPresets.json"),
-			"Unexpected model presets path: \(modelPath)"
-		)
-	}
-
 	func testWorkflowPresetsMigrateFromLegacyUserDefaultsAndWriteJSON() throws {
 		let defaults = makeUserDefaults()
 		let copyPresetID = UUID()

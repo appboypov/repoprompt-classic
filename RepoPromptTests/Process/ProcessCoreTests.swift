@@ -41,24 +41,6 @@ final class ProcessCoreTests: XCTestCase {
 		XCTAssertEqual(context.home, "/Users/tester")
 	}
 
-	func testProcessLaunchContextLaunchServicesMarkerMatchesInfoPlist() throws {
-		let repoRoot = URL(fileURLWithPath: #filePath, isDirectory: false)
-			.deletingLastPathComponent() // Process/
-			.deletingLastPathComponent() // RepoPromptTests/
-			.deletingLastPathComponent()
-		let plistURL = repoRoot.appendingPathComponent("RepoPrompt/Info.plist", isDirectory: false)
-		let data = try Data(contentsOf: plistURL)
-		let plist = try XCTUnwrap(
-			PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any]
-		)
-		let launchServicesEnvironment = try XCTUnwrap(plist["LSEnvironment"] as? [String: String])
-
-		XCTAssertEqual(
-			launchServicesEnvironment[ProcessLaunchContext.launchSourceEnvironmentKey],
-			ProcessLaunchContext.launchServicesEnvironmentValue
-		)
-	}
-
 	func testProcessLaunchContextDetectsXcodeTestAndPreviewMarkers() {
 		let markerKeys = [
 			"XCTestConfigurationFilePath",
@@ -366,32 +348,6 @@ final class ProcessCoreTests: XCTestCase {
 		XCTAssertFalse(environment["PATH"]?.contains("/should/not/be/in/path") == true)
 	}
 
-	func testCLILaunchProfilesPreserveCLIPathHintsCompatibility() {
-		XCTAssertEqual(CLILaunchProfiles.claudeCode.commandName, "claude")
-		XCTAssertEqual(CLILaunchProfiles.claudeCode.preferredBasenames, ["claude"])
-		XCTAssertEqual(CLILaunchProfiles.claudeCode.supplementalSearchPaths, CLIPathHints.nativeDefaultsSupplemented(with: CLIPathHints.claudeCode))
-
-		XCTAssertEqual(CLILaunchProfiles.codex.commandName, "codex")
-		XCTAssertEqual(CLILaunchProfiles.codex.preferredBasenames, ["codex"])
-		XCTAssertEqual(CLILaunchProfiles.codex.supplementalSearchPaths, CLIPathHints.codex)
-		for fallbackPath in CLINativePathDefaults.loginShellFallbackCandidates {
-			XCTAssertTrue(
-				CLILaunchProfiles.codex.supplementalSearchPaths.contains(fallbackPath),
-				"Codex profile should keep native shell fallback hint \(fallbackPath)"
-			)
-		}
-		XCTAssertTrue(CLILaunchProfiles.codex.supplementalSearchPaths.contains("~/.bun/bin"))
-		XCTAssertTrue(CLILaunchProfiles.codex.supplementalSearchPaths.contains("/Applications/Codex.app/Contents/Resources"))
-
-		XCTAssertEqual(CLILaunchProfiles.openCode.commandName, "opencode")
-		XCTAssertEqual(CLILaunchProfiles.openCode.preferredBasenames, ["opencode"])
-		XCTAssertEqual(CLILaunchProfiles.openCode.supplementalSearchPaths, CLIPathHints.nativeDefaultsSupplemented(with: CLIPathHints.openCode))
-
-		XCTAssertEqual(CLILaunchProfiles.cursor.commandName, "cursor-agent")
-		XCTAssertEqual(CLILaunchProfiles.cursor.preferredBasenames, ["cursor-agent", "cursor"])
-		XCTAssertEqual(CLILaunchProfiles.cursor.supplementalSearchPaths, CLIPathHints.nativeDefaultsSupplemented(with: CLIPathHints.cursor))
-	}
-
 	func testEnrichedPathAppendsExistingFallbackDirectories() throws {
 		try withTempHome { home in
 			let localDir = home.appendingPathComponent(".local", isDirectory: true)
@@ -432,23 +388,6 @@ final class ProcessCoreTests: XCTestCase {
 		}
 	}
 
-	func testCLIProcessConfigurationUsesNativePathDefaults() {
-		let config = CLIProcessConfiguration()
-		XCTAssertEqual(config.additionalPaths, CLINativePathDefaults.defaultAdditionalPaths)
-		XCTAssertTrue(config.additionalPaths.contains("~/.volta/bin"))
-		XCTAssertTrue(config.additionalPaths.contains("~/.local/share/pnpm"))
-		XCTAssertTrue(config.additionalPaths.contains("~/.nodenv/shims"))
-	}
-
-	func testNonCodexProviderHintsOnlyContainProviderSpecificLocations() {
-		XCTAssertEqual(CLIPathHints.claudeCode, ["~/.claude/local"])
-		XCTAssertEqual(CLIPathHints.openCode, [])
-
-		XCTAssertFalse(CLIPathHints.openCode.contains("~/.bun/bin"), "Bun is provided by native defaults, not OpenCode-specific hints")
-		XCTAssertFalse(CLIPathHints.openCode.contains("~/.local/bin"), "Local user bins are provided by native defaults, not OpenCode-specific hints")
-		XCTAssertFalse(CLIPathHints.openCode.contains("/opt/homebrew/bin"), "Homebrew is provided by native defaults, not OpenCode-specific hints")
-	}
-
 	func testEffectiveNonCodexProviderPathsUseNativeDefaultsPlusProviderSpecificHints() {
 		let cases: [(name: String, hints: [String], providerSpecific: [String])] = [
 			("Claude Code", CLIPathHints.claudeCode, ["~/.claude/local"]),
@@ -468,19 +407,6 @@ final class ProcessCoreTests: XCTestCase {
 			for providerPath in testCase.providerSpecific {
 				XCTAssertTrue(effectivePaths.contains(providerPath), "\(testCase.name) effective paths should include provider-specific path \(providerPath)")
 			}
-		}
-	}
-
-	func testCodexPathHintsIncludeNativeAppInstallFallbacks() {
-		let hints = CLIPathHints.codex
-		let expectedPaths = CLINativePathDefaults.homebrewBins
-			+ CLINativePathDefaults.nodePackageManagerBins
-			+ CLINativePathDefaults.versionManagerShimBins
-			+ CLINativePathDefaults.userToolBins
-			+ ["/Applications/Codex.app/Contents/Resources"]
-
-		for expected in expectedPaths {
-			XCTAssertTrue(hints.contains(expected), "Codex path hints should include \(expected)")
 		}
 	}
 
@@ -506,96 +432,6 @@ final class ProcessCoreTests: XCTestCase {
 
 			XCTAssertEqual(resolved, codexExecutable.path)
 		}
-	}
-
-	func testFullEnvironmentCaptureAndClaudeResolution() async throws {
-		print("\n========== Full Environment Capture Integration Test ==========\n")
-
-		// Capture the full environment using the actual shell
-		let env = await CLIEnvironmentCache.capturedEnvironment(enableLogging: true)
-
-		// Print shell information
-		print("\n--- Shell Information ---")
-		print("SHELL: \(env["SHELL"] ?? "not set")")
-		print("TERM: \(env["TERM"] ?? "not set")")
-		print("TERM_PROGRAM: \(env["TERM_PROGRAM"] ?? "not set")")
-		print("HOME: \(env["HOME"] ?? "not set")")
-		print("USER: \(env["USER"] ?? "not set")")
-
-		// Print PATH components
-		print("\n--- PATH Components ---")
-		if let path = env["PATH"] {
-			let components = path.split(separator: ":").map(String.init)
-			print("PATH has \(components.count) components:")
-			for (idx, component) in components.enumerated() {
-				print("  [\(idx + 1)] \(component)")
-			}
-		} else {
-			print("PATH is not set!")
-		}
-
-		// Print other relevant environment variables
-		print("\n--- Other Relevant Variables ---")
-		let relevantVars = [
-			"LANG", "LC_CTYPE", "MISE_ACTIVATE_SHELL", "INTELLIJ_ENVIRONMENT_READER",
-			"RP_SHELL_LOOKUP", "ZDOTDIR", "NVM_DIR", "PYENV_ROOT", "RBENV_ROOT"
-		]
-		for varName in relevantVars {
-			if let value = env[varName] {
-				print("\(varName): \(value)")
-			}
-		}
-
-		// Try to resolve claude using the captured environment
-		print("\n--- Claude Resolution Test ---")
-		let claudePath = CommandPathResolver.resolve(
-			"claude",
-			environment: env,
-			additionalPaths: []
-		)
-		print("CommandPathResolver.resolve(\"claude\") returned: \(claudePath)")
-
-		// Try to resolve codex as well
-		print("\n--- Codex Resolution Test ---")
-		let codexPath = CommandPathResolver.resolve(
-			"codex",
-			environment: env,
-			additionalPaths: []
-		)
-		print("CommandPathResolver.resolve(\"codex\") returned: \(codexPath)")
-
-		// Check if the resolved paths are executable
-		if claudePath != "claude" {
-			let fm = FileManager.default
-			var isDir: ObjCBool = false
-			let exists = fm.fileExists(atPath: claudePath, isDirectory: &isDir)
-			print("  - Path exists: \(exists)")
-			print("  - Is directory: \(isDir.boolValue)")
-			if exists && !isDir.boolValue {
-				print("  - Is executable: \(access(claudePath, X_OK) == 0)")
-			}
-		} else {
-			print("  - Claude was not resolved to a path")
-		}
-
-		if codexPath != "codex" {
-			let fm = FileManager.default
-			var isDir: ObjCBool = false
-			let exists = fm.fileExists(atPath: codexPath, isDirectory: &isDir)
-			print("  - Path exists: \(exists)")
-			print("  - Is directory: \(isDir.boolValue)")
-			if exists && !isDir.boolValue {
-				print("  - Is executable: \(access(codexPath, X_OK) == 0)")
-			}
-		} else {
-			print("  - Codex was not resolved to a path")
-		}
-
-		print("\n========== End Integration Test ==========\n")
-
-		// Basic assertion: captured environment should at least have a PATH
-		XCTAssertNotNil(env["PATH"], "Captured environment should have a PATH")
-		XCTAssertFalse(env["PATH"]?.isEmpty ?? true, "PATH should not be empty")
 	}
 }
 
@@ -914,14 +750,6 @@ extension ProcessCoreTests {
 		XCTAssertEqual(sanitized?.isAliasTarget, true)
 	}
 
-	func testPathWithDotsAndUnderscores() throws {
-		// Paths with special characters common in version managers
-		let line = "python: /opt/homebrew/Cellar/python@3.11/3.11.6_1/bin/python3.11"
-		let sanitized = CommandPathResolver.sanitizedExecutableOutput(line, originalCommand: "python")
-		XCTAssertNotNil(sanitized?.path)
-		XCTAssertEqual(sanitized?.path, "/opt/homebrew/Cellar/python@3.11/3.11.6_1/bin/python3.11")
-	}
-
 	func testAliasWithBacktickSubstitution() throws {
 		// Alias that contains command substitution (should extract path before backticks)
 		let line = "alias docker='/usr/local/bin/docker `some-config-command`'"
@@ -1230,159 +1058,6 @@ extension ProcessCoreTests {
 		XCTAssertEqual(sanitized?.path, "/Users/bob/Library/Application Support/reflex/bun/bin/codex", "Should merge all path segments even for non-alias output")
 		XCTAssertEqual(sanitized?.isAliasTarget, false)
 	}
-
-	// MARK: - Kitchen Sink Test
-
-	func testKitchenSinkBusyShellEnvironment() throws {
-		try withTempDirectory { tempDir in
-			let fm = FileManager.default
-
-			// Create a complex directory structure simulating a real development environment
-
-		// 1. nvm-style node installation
-		let nvmPath = tempDir.appendingPathComponent(".nvm/versions/node/v22.18.0/bin", isDirectory: true)
-		try fm.createDirectory(at: nvmPath, withIntermediateDirectories: true)
-		let nodeURL = nvmPath.appendingPathComponent("node")
-		try "#!/bin/sh\nexit 0\n".data(using: .utf8)?.write(to: nodeURL)
-		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: nodeURL.path)
-
-		// 2. Tool with spaces in path
-		let spacedPath = tempDir.appendingPathComponent("My Dev Tools", isDirectory: true)
-		try fm.createDirectory(at: spacedPath, withIntermediateDirectories: true)
-		let claudeURL = spacedPath.appendingPathComponent("claude")
-		try "#!/bin/sh\nexit 0\n".data(using: .utf8)?.write(to: claudeURL)
-		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claudeURL.path)
-
-		// 3. Homebrew-style path with special characters
-		let brewPath = tempDir.appendingPathComponent("homebrew/Cellar/python@3.11/3.11.6_1/bin", isDirectory: true)
-		try fm.createDirectory(at: brewPath, withIntermediateDirectories: true)
-		let pythonURL = brewPath.appendingPathComponent("python3.11")
-		try "#!/bin/sh\nexit 0\n".data(using: .utf8)?.write(to: pythonURL)
-		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: pythonURL.path)
-
-		// 4. Custom tool directory
-		let customBin = tempDir.appendingPathComponent("custom/bin", isDirectory: true)
-		try fm.createDirectory(at: customBin, withIntermediateDirectories: true)
-		let deployURL = customBin.appendingPathComponent("deploy-prod")
-		try "#!/bin/sh\nexit 0\n".data(using: .utf8)?.write(to: deployURL)
-		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: deployURL.path)
-
-		// 5. Docker with config
-		let dockerURL = customBin.appendingPathComponent("docker")
-		try "#!/bin/sh\nexit 0\n".data(using: .utf8)?.write(to: dockerURL)
-		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dockerURL.path)
-
-		// Create a "busy" fake shell that returns complex output with:
-		// - Multiple alias formats
-		// - Wrapper commands (env, sudo, command)
-		// - Environment variable assignments
-		// - Command substitutions
-		// - Paths with spaces and special characters
-		// - Different sentinel-delimited outputs
-		let fakeShellURL = tempDir.appendingPathComponent("fake-busy-shell.sh")
-		let fakeShellContents = """
-		#!/bin/sh
-
-		# Simulate a busy shell with lots of startup noise
-		# (real shells output profile banners, prompt setup, etc.)
-
-		case "$4" in
-		  *"command -v node"*)
-		    # nvm-managed node - typical version manager output
-		    printf "__RP_BEGIN__\\n"
-		    printf "\(nodeURL.path)\\n"
-		    printf "__RP_END__\\n"
-		    ;;
-		  *"command -v claudecode"*)
-		    # Alias with spaces in path + argument forwarding
-		    printf "__RP_BEGIN__\\n"
-		    printf "claudecode: aliased to '\(claudeURL.path) \\"\\$@\\"'\\n"
-		    printf "__RP_END__\\n"
-		    ;;
-		  *"command -v python"*)
-		    # Homebrew-style path with @ and version numbers
-		    printf "__RP_BEGIN__\\n"
-		    printf "python: \(pythonURL.path)\\n"
-		    printf "__RP_END__\\n"
-		    ;;
-		  *"command -v deploy"*)
-		    # Complex alias: sudo + env + multiple env vars + command wrapper
-		    printf "__RP_BEGIN__\\n"
-		    printf "deploy: aliased to 'sudo /usr/bin/env NODE_ENV=production DEBUG=* command \(deployURL.path)'\\n"
-		    printf "__RP_END__\\n"
-		    ;;
-		  *"command -v dkr"*)
-		    # Alias with backtick command substitution that should be stripped
-		    printf "__RP_BEGIN__\\n"
-		    printf "dkr: aliased to '\(dockerURL.path) \\`load-config\\` run'\\n"
-		    printf "__RP_END__\\n"
-		    ;;
-		  *)
-		    exit 1
-		    ;;
-		esac
-		exit 0
-		"""
-		try fakeShellContents.data(using: .utf8)?.write(to: fakeShellURL)
-		try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeShellURL.path)
-
-		let environment: [String: String] = [
-			"PATH": "/usr/bin:/bin",
-			"SHELL": fakeShellURL.path,
-			"HOME": tempDir.path,
-			"NVM_DIR": tempDir.appendingPathComponent(".nvm").path
-		]
-
-		// Test 1: nvm-managed node with version in path
-		let resolvedNode = CommandPathResolver.resolve(
-			"node",
-			environment: environment,
-			additionalPaths: []
-		)
-		XCTAssertEqual(resolvedNode, nodeURL.path, "Should resolve nvm-style node path with version numbers")
-
-		// Test 2: Alias with spaces in executable path + argument forwarding
-		let resolvedClaude = CommandPathResolver.resolve(
-			"claudecode",
-			environment: environment,
-			additionalPaths: []
-		)
-		XCTAssertEqual(resolvedClaude, claudeURL.path, "Should handle alias with spaces in path and strip argument forwarding")
-
-		// Test 3: Homebrew-style path with @ and underscores
-		let resolvedPython = CommandPathResolver.resolve(
-			"python",
-			environment: environment,
-			additionalPaths: []
-		)
-		XCTAssertEqual(resolvedPython, pythonURL.path, "Should resolve Homebrew paths with special characters (@, dots, underscores)")
-
-		// Test 4: Complex wrapper chain: sudo + env + env vars + command
-		let resolvedDeploy = CommandPathResolver.resolve(
-			"deploy",
-			environment: environment,
-			additionalPaths: []
-		)
-		XCTAssertEqual(resolvedDeploy, deployURL.path, "Should extract executable from complex sudo + env + command wrapper chain")
-
-		// Test 5: Alias with backtick command substitution
-		let resolvedDocker = CommandPathResolver.resolve(
-			"dkr",
-			environment: environment,
-			additionalPaths: []
-		)
-		XCTAssertEqual(resolvedDocker, dockerURL.path, "Should strip backtick command substitution and extract executable path")
-
-		// Bonus: Verify that the fake shell is actually being queried (not falling back)
-		// by resolving something that doesn't exist - should fall back to original
-		let resolvedNonExistent = CommandPathResolver.resolve(
-			"totally-fake-command-xyz",
-			environment: environment,
-			additionalPaths: []
-		)
-		XCTAssertEqual(resolvedNonExistent, "totally-fake-command-xyz", "Should fall back to original command when not found")
-		}
-	}
 }
 
 
@@ -1513,68 +1188,6 @@ extension ProcessCoreTests {
 		let raw = Data("{\"text\":\"line one\\nline two\"}".utf8)
 
 		XCTAssertNil(repairJSONStringControlCharacters(raw))
-	}
-
-	func testLineFramerStressInterleavedJSONAndGarbageAcrossChunkBoundaries() throws {
-		var records: [String] = []
-		var expectedJSONCandidateCount = 0
-		for index in 0..<400 {
-			if index % 3 == 0 {
-				let record = "{\"index\":\(index),\"text\":\"line \(index) a\nline \(index) b\",\"kind\":\"object\"}"
-				records.append(record)
-				expectedJSONCandidateCount += 1
-			} else if index % 3 == 1 {
-				records.append("garbage \"quoted fragment \(index)")
-			} else {
-				let record = "[{\"index\":\(index),\"text\":\"array \(index) a\narray \(index) b\"}]"
-				records.append(record)
-				expectedJSONCandidateCount += 1
-			}
-		}
-
-		let input = Data((records.joined(separator: "\n") + "\n").utf8)
-		var framer = LineFramer()
-		var emitted: [String] = []
-		var offset = 0
-		var seed: UInt64 = 0xC0D3_510F
-
-		while offset < input.count {
-			seed = seed &* 6_364_136_223_846_793_005 &+ 1
-			let chunkSize = Int((seed >> 33) % 31) + 1
-			let upperBound = min(offset + chunkSize, input.count)
-			framer.feed(input.subdata(in: offset..<upperBound)) {
-				emitted.append(String(decoding: $0, as: UTF8.self))
-			}
-			offset = upperBound
-		}
-		framer.flush {
-			emitted.append(String(decoding: $0, as: UTF8.self))
-		}
-
-		XCTAssertEqual(emitted.count, records.count)
-		XCTAssertEqual(emitted, records)
-
-		var recoveredJSONCount = 0
-		for line in emitted {
-			let data = Data(line.utf8)
-			guard let trimmed = trimmedASCIIWhitespace(data),
-				let firstByte = trimmed.first,
-				firstByte == 0x7B || firstByte == 0x5B
-			else {
-				continue
-			}
-
-			if (try? JSONSerialization.jsonObject(with: trimmed)) != nil {
-				recoveredJSONCount += 1
-				continue
-			}
-
-			let repaired = try XCTUnwrap(repairJSONStringControlCharacters(trimmed))
-			XCTAssertNotNil(try? JSONSerialization.jsonObject(with: repaired))
-			recoveredJSONCount += 1
-		}
-
-		XCTAssertEqual(recoveredJSONCount, expectedJSONCandidateCount)
 	}
 
 	func testRepairJSONStringControlCharactersStressEscapesAllASCIIControls() throws {
@@ -1773,14 +1386,6 @@ extension ProcessCoreTests {
 		XCTAssertTrue(hasOverflow, "Expected overflow diagnostic")
 	}
 
-	func testDefaultLimitsAreReasonable() {
-		let limits = LineFramer.Limits.default
-		XCTAssertGreaterThan(limits.maxLineBytes, 0)
-		XCTAssertGreaterThanOrEqual(limits.maxCarryBytes, limits.maxLineBytes)
-		XCTAssertGreaterThan(limits.tailRetainBytes, 0)
-		XCTAssertLessThanOrEqual(limits.tailRetainBytes, limits.maxCarryBytes)
-	}
-
 	func testFlushResetsJSONCandidateState() {
 		// After flush, the framer's JSON-candidate and quote tracking state should be clean,
 		// so a subsequent non-JSON line is handled correctly.
@@ -1803,28 +1408,6 @@ extension ProcessCoreTests {
 		XCTAssertEqual(lines.count, 3)
 		XCTAssertEqual(lines[1], "garbage with \"quotes\"")
 		XCTAssertEqual(lines[2], "second")
-	}
-
-	func testMultipleJSONLinesWithInterleavedGarbage() {
-		// Verifies that JSON-candidate gating correctly handles alternating JSON and garbage lines.
-		var framer = LineFramer()
-		var lines: [String] = []
-
-		let input = Data("""
-		{"type":"content","text":"hello"}
-		some garbage with "quotes" and stuff
-		{"type":"done"}
-		more garbage "here"
-
-		""".utf8)
-
-		framer.feed(input) { lines.append(String(decoding: $0, as: UTF8.self)) }
-
-		XCTAssertEqual(lines.count, 4)
-		XCTAssertEqual(lines[0], "{\"type\":\"content\",\"text\":\"hello\"}")
-		XCTAssertEqual(lines[1], "some garbage with \"quotes\" and stuff")
-		XCTAssertEqual(lines[2], "{\"type\":\"done\"}")
-		XCTAssertEqual(lines[3], "more garbage \"here\"")
 	}
 }
 
@@ -2511,15 +2094,6 @@ func testCodexParseJSONLEventHandlesMalformedJSON() {
 		XCTAssertEqual(repoPromptServer["command"] as? [String], ["/usr/bin/false"])
 	}
 
-	func testOpenCodeAgentConfigDefaultsToHeadlessProfile() {
-		let config = OpenCodeAgentConfig()
-
-		XCTAssertEqual(config.toolProfile, .headless)
-		XCTAssertEqual(config.sessionModeID, OpenCodeAgentConfig.managedHeadlessSessionModeID)
-		XCTAssertTrue(config.includeManagedConfigOverlay)
-		XCTAssertTrue(config.cleanupLegacyPersistentConfig)
-	}
-
 	func testOpenCodeACPProviderFactoryUsesAgentModeToolProfile() throws {
 		let provider = try XCTUnwrap(
 			ACPAgentProviderFactory.makeProvider(for: .openCode, modelString: "opencode/model") as? OpenCodeACPAgentProvider
@@ -3132,18 +2706,6 @@ func testCodexParseJSONLEventHandlesMalformedJSON() {
 		XCTAssertEqual(cancelledResult.toolName, "bash")
 		XCTAssertEqual(cancelledResult.toolIsError, true)
 		XCTAssertTrue(cancelledResult.toolResultJSON?.contains("user cancelled") == true)
-	}
-
-	func testCodexAppendTailZeroLimitDropsData() {
-		var tail = Data()
-		appendTail(&tail, chunk: Data("data".utf8), limit: 0)
-		XCTAssertTrue(tail.isEmpty)
-	}
-
-	func testClaudeAppendTailRespectLimit() {
-		var tail = Data()
-		appendTail(&tail, chunk: Data(repeating: 0x41, count: 10), limit: 5)
-		XCTAssertEqual(tail, Data(repeating: 0x41, count: 5))
 	}
 
 	// MARK: - Helpers

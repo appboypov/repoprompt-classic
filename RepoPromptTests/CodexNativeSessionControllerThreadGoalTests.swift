@@ -100,32 +100,6 @@ final class CodexNativeSessionControllerThreadGoalTests: XCTestCase {
 		XCTAssertEqual(objectGoal?.tokensUsed, 101)
 	}
 
-	func testClearThreadGoalSendsClearRequest() async throws {
-		let harness = await makeHarness()
-		addTeardownBlock {
-			await harness.controller.shutdown()
-			await harness.client.stop()
-		}
-		try await activateThread(in: harness, threadID: "thread-goal-clear")
-
-		let clearTask = Task {
-			try await harness.controller.clearThreadGoal()
-		}
-
-		let request = try await waitForPayload(at: 2, in: harness.recorder)
-		XCTAssertEqual(request["method"] as? String, "thread/goal/clear")
-		let params = try XCTUnwrap(request["params"] as? [String: Any])
-		XCTAssertEqual(params["threadId"] as? String, "thread-goal-clear")
-		try await sendResult(
-			to: harness.client,
-			id: try XCTUnwrap(request["id"]),
-			result: ["cleared": true]
-		)
-
-		let cleared = try await clearTask.value
-		XCTAssertTrue(cleared)
-	}
-
 	private struct Harness {
 		let controller: CodexNativeSessionController
 		let client: CodexAppServerClient

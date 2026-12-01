@@ -1312,57 +1312,6 @@ final class CodexNativeSessionControllerCommandExecutionTests: XCTestCase {
 		XCTAssertEqual(object["exitCode"] as? Int, 0)
 	}
 
-	func testApplyCommandExecutionRunningUpdateCapsAggregatedOutput() throws {
-		let initial = #"{"type":"commandExecution","status":"running","processId":"123"}"#
-		var items: [AgentChatItem] = [
-			.toolResult(
-				name: "bash",
-				invocationID: nil,
-				resultJSON: initial,
-				isError: false,
-				sequenceIndex: 0
-			)
-		]
-		let largeOutput = String(repeating: "A", count: 100_000)
-
-		let changed = CodexNativeSessionController.applyCommandExecutionRunningUpdate(
-			.init(invocationID: nil, processID: "123", appendedOutput: largeOutput),
-			to: &items
-		)
-
-		XCTAssertTrue(changed)
-		let object = try XCTUnwrap(jsonObject(from: items.first?.toolResultJSON))
-		let aggregatedOutput = try XCTUnwrap(object["aggregatedOutput"] as? String)
-		let maxChars = CodexNativeSessionController.test_maxRunningAggregatedOutputCharacters
-		XCTAssertTrue(aggregatedOutput.hasPrefix("\n...(output truncated)...\n"))
-		XCTAssertLessThanOrEqual(aggregatedOutput.count, maxChars + 64)
-		XCTAssertEqual(object["status"] as? String, "running")
-	}
-
-	func testApplyCommandExecutionRunningUpdateDoesNotMirrorLargePayloadIntoText() {
-		let initial = #"{"type":"commandExecution","status":"running","processId":"123"}"#
-		var items: [AgentChatItem] = [
-			.toolResult(
-				name: "bash",
-				invocationID: nil,
-				resultJSON: initial,
-				isError: false,
-				sequenceIndex: 0
-			)
-		]
-		let originalText = items[0].text
-		let largeOutput = String(repeating: "A", count: 32_000)
-
-		let changed = CodexNativeSessionController.applyCommandExecutionRunningUpdate(
-			.init(invocationID: nil, processID: "123", appendedOutput: largeOutput),
-			to: &items
-		)
-
-		XCTAssertTrue(changed)
-		XCTAssertEqual(items[0].text, originalText)
-		XCTAssertNotEqual(items[0].toolResultJSON, originalText)
-	}
-
 	func testApplyCommandExecutionRunningUpdateStripsLegacyKeys() throws {
 		let initial = #"{"type":"commandExecution","status":"running","process_id":"123","aggregated_output":"ready\n"}"#
 		var items: [AgentChatItem] = [

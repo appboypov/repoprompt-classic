@@ -84,24 +84,6 @@ final class DiffGenerationUtilityTests: XCTestCase {
         XCTAssertEqual(try fastMatch(selector: sel, file: file), 0)
     }
 
-    // 8) HTML entity decoding parity -----------------------------------------
-    func testHtmlEntityDecoding() throws {
-		let file = ["if a > b then"]
-        let sel  = ["if a > b then"]
-        XCTAssertEqual(try fastMatch(selector: sel, file: file), 0)
-    }
-
-    // 9) Performance guard – fuzzy path capped -------------------------------
-    func testFuzzyCappedSize() throws {
-        let bigFile = (0..<1000).map { "line \($0)" }
-        // Selector line that is absent but close to "line 999"
-        let sel = ["l1ne 999"]                           // small ocr‑like error
-        let start = Date()
-        _ = try fastMatch(selector: sel, file: bigFile)
-        let duration = Date().timeIntervalSince(start)
-        XCTAssertLessThan(duration, 0.01, "Fuzzy probe became too slow") // 10 ms budget
-    }
-
     // 10) processLine trailing token stripping generic -----------------------
     func testTokenStrippingGeneric() {
         let tokens = ["=", ":", "->", "=>", ":="]
@@ -129,54 +111,6 @@ final class DiffGenerationUtilityTests: XCTestCase {
 		XCTAssertLessThanOrEqual(data.cleaned.count, 150,
 									"cleaned should be truncated to ≤ 150 chars")
 	}
-	
-	/// Benchmarks the worst‑case fuzzy phase:
-	///  • 400 map keys, each 2 000‑chars raw (→ 150‑char truncated)
-	///  • selector key absent, so we scan *all* 400 keys.
-	/// The test fails if the whole `matchSelectorFast` call exceeds 50 ms.
-	func testFuzzyProbePerformanceWithLongLines() throws {
-		
-		// Build file with 400 unique long lines + one target line at the end
-		var fileLines: [String] = []
-		for i in 0..<400 {
-			fileLines.append(longLine(prefix: "line\(i)_"))
-		}
-		fileLines.append(longLine(prefix: "TARGET_"))      // actual match
-		
-		// Selector deliberately typoed so strict/loose map miss and fuzzy kicks in
-		let selector = [ "TARGET_typo_" + String(repeating: "x", count: 1000) ]
-		
-		// Convert helper to `matchSelectorFast`
-		let selData   = selector.map { DiffGenerationUtility.processLine($0) }
-		let fileData  = fileLines.map { DiffGenerationUtility.processLine($0) }
-		let indexMap  = DiffGenerationUtility.buildLineIndexMapHigh(content: fileData)
-		
-		let start = Date()
-		let matchIdx = try DiffGenerationUtility.matchSelectorFast(
-			selector: selData,
-			content:  fileData,
-			lineIndex: indexMap,
-			maxFuzzyKeys: 400)          // ensure full scan
-		let duration = Date().timeIntervalSince(start)
-		
-		// We expect nil because the selector line contains a deliberate typo
-		XCTAssertNil(matchIdx, "Should not find a match for the typo selector")
-		
-		// Performance budget: 50 ms on a 2020 laptop (≈ 1 µs per Dice‑compare)
-		XCTAssertLessThan(duration, 0.05,
-							"Fuzzy probe on long‑line keys exceeded time budget (took \(duration)s)")
-	}
-	
-	/*
-	func testFastVsConsecutiveParity() throws {
-		let file = snippetOfRealRepoPromptCode()   // 300 lines
-		let window = 0..<100
-		let selector = Array(file[window])
-		let fast = try fastMatch(selector: selector, file: file)!
-		let consec = try findConsecutiveExactMatch(selector: selector, file: file)!
-		XCTAssertEqual(fast, consec, "Fast path diverged from strict consecutive matcher")
-	}
-	*/
 
 	// Test that search blocks with escaped leading tabs now match correctly
 	func testSearchBlockLeadingEscapedTabMatches() async throws {

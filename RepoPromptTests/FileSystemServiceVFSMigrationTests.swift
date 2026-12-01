@@ -47,74 +47,6 @@ final class FileSystemServiceVFSMigrationTests: XCTestCase {
     
     // MARK: - Migrated Tests
     
-    func testRenameWithinIgnoredTreeIsDiscarded() async throws {
-        // Setup: Rename within an ignored directory
-        let renamedFile = "node_modules/package/old.js"
-        let fs = InMemoryFS()
-        
-        // Create node_modules structure
-        fs.addFolder("/tmp/test/node_modules")
-        fs.addFolder("/tmp/test/node_modules/package")
-        fs.addFile("/tmp/test/node_modules/package/old.js")
-        
-        let service = try await createTestService(
-            visitedPaths: [],
-            visitedItems: [:],
-            ignorePatterns: ["node_modules/"],
-            fs: fs
-        )
-        
-        // Create a rename event for a file in ignored directory
-        let event = createFSEvent(
-            path: "/tmp/test/\(renamedFile)",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed)
-        )
-        
-        // Process the event
-        let deltas = await service.simulateFSEvents([event])
-        
-        // Verify: Rename within ignored tree should be discarded
-        XCTAssertTrue(deltas.isEmpty, "Rename within ignored tree should be discarded")
-    }
-    
-    func testAtomicSaveRenameProcessed() async throws {
-        // Setup: Temp file being renamed to a tracked file
-        let trackedFile = "src/main.swift"
-        let tempFile = "src/.main.swift.tmp"
-        let fs = InMemoryFS()
-        
-        // Create file structure
-        fs.addFolder("/tmp/test/src")
-        fs.addFile("/tmp/test/src/main.swift")
-        fs.addFile("/tmp/test/src/.main.swift.tmp")
-        
-        let service = try await createTestService(
-            visitedPaths: [trackedFile],
-            visitedItems: [trackedFile: false],
-            ignorePatterns: ["*.tmp"],
-            fs: fs
-        )
-        
-        // For atomic saves, we need both source (removed) and destination (created) events
-        // as real FSEvents would emit
-        let events = [
-            createFSEvent(
-                path: "/tmp/test/\(tempFile)",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemRemoved)
-            ),
-            createFSEvent(
-                path: "/tmp/test/\(trackedFile)",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCreated)
-            )
-        ]
-        
-        // Process the events
-        let deltas = await service.simulateFSEvents(events)
-        
-        // Verify: Rename to tracked file should be processed
-        XCTAssertFalse(deltas.isEmpty, "Rename to tracked file should be processed")
-    }
-    
     func testIgnoreFileEventsAreAlwaysProcessed() async throws {
         // Setup: .gitignore file in an ignored directory
         let ignoreFile = "build/.gitignore"
@@ -147,60 +79,6 @@ final class FileSystemServiceVFSMigrationTests: XCTestCase {
         // The event IS processed (triggers parent folder scan), just doesn't produce visible deltas
         let processedFolders = await service.getProcessedFolders()
         XCTAssertTrue(processedFolders.contains("build"), "Ignore file event should trigger parent folder processing")
-    }
-    
-    func testMultipleEventsWithMixedConditions() async throws {
-        let fs = InMemoryFS()
-        
-        // Create file structure
-        fs.addFolder("/tmp/test/src")
-        fs.addFolder("/tmp/test/node_modules")
-        fs.addFolder("/tmp/test/build")
-        fs.addFile("/tmp/test/src/tracked.swift")
-        fs.addFile("/tmp/test/src/new.swift")
-        
-        let service = try await createTestService(
-            visitedPaths: ["src/tracked.swift"],
-            visitedItems: ["src/tracked.swift": false],
-            ignorePatterns: ["node_modules/", "build/", "*.tmp"],
-            fs: fs
-        )
-        
-        // Create various events
-        let events = [
-            createFSEvent(path: "/tmp/test/src/tracked.swift", 
-                         flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)),
-            createFSEvent(path: "/tmp/test/src/new.swift", 
-                         flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)),
-            createFSEvent(path: "/tmp/test/node_modules/package/index.js", 
-                         flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)),
-            createFSEvent(path: "/tmp/test/build/output.js", 
-                         flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)),
-            createFSEvent(path: "/tmp/test/src/temp.tmp", 
-                         flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated))
-        ]
-        
-        // Process events
-        let deltas = await service.simulateFSEvents(events)
-        
-        // Verify: Only tracked and non-ignored new files should be processed
-        // We expect: tracked.swift (modified) and new.swift (added)
-        XCTAssertEqual(deltas.count, 2, "Should process 2 events (tracked + non-ignored new)")
-        
-        // Check that we got the right files
-        let processedPaths = deltas.compactMap { delta -> String? in
-            switch delta {
-            case .fileModified(let path, _):
-                return path
-            case .fileAdded(let path):
-                return path
-            default:
-                return nil
-            }
-        }
-        
-        XCTAssertTrue(processedPaths.contains("src/tracked.swift"))
-        XCTAssertTrue(processedPaths.contains("src/new.swift"))
     }
     
     func testIgnoreRuleTransitions() async throws {

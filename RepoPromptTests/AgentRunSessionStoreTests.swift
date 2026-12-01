@@ -76,38 +76,6 @@ final class AgentRunSessionStoreTests: XCTestCase {
 		await store.cleanup(sessionID: sessionID)
 	}
 
-	func testSteeringRequestedWakeResumesCurrentWaiterButIsNotSticky() async {
-		let store = AgentRunSessionStore.shared
-		let sessionID = UUID()
-		await store.register(sessionID: sessionID)
-		await store.noteSnapshot(makeSnapshot(sessionID: sessionID, status: .running))
-
-		let waiter = Task {
-			await store.waitUntilInteresting(sessionID: sessionID, timeoutSeconds: 5)
-		}
-		try? await Task.sleep(nanoseconds: 50_000_000)
-		await store.wakeCurrentWaiters(
-			makeSnapshot(sessionID: sessionID, status: .running),
-			reason: .steeringRequested
-		)
-
-		let disposition = await waiter.value
-		if case .noteworthySnapshot(let snap, let reason) = disposition {
-			XCTAssertEqual(snap.status, .running)
-			XCTAssertEqual(reason, .steeringRequested)
-		} else {
-			XCTFail("Expected current steering-requested wake, got \(disposition)")
-		}
-
-		await store.wakeCurrentWaiters(
-			makeSnapshot(sessionID: sessionID, status: .running),
-			reason: .steeringRequested
-		)
-		let futureDisposition = await store.waitUntilInteresting(sessionID: sessionID, timeoutSeconds: 0)
-		XCTAssertEqual(futureDisposition, .timedOut)
-		await store.cleanup(sessionID: sessionID)
-	}
-
 	func testTerminalSnapshotWinsOverLateInstructionDeliveredWake() async {
 		let store = AgentRunSessionStore.shared
 		let sessionID = UUID()

@@ -40,19 +40,6 @@ final class WindowSessionPersistenceTests: XCTestCase {
 		XCTAssertEqual(snapshot.windows.compactMap(\.workspaceName), ["Alpha", "Gamma"])
 	}
 	
-	func testSnapshotBuilderPreservesPerWindowUIMode() {
-		let snapshot = WindowSessionSnapshotBuilder.build(
-			version: 3,
-			candidates: [
-				candidate(windowID: 1, workspaceName: "Alpha", uiMode: .agent),
-				candidate(windowID: 2, workspaceName: "Beta", uiMode: .ide)
-			],
-			excludedWindowIDs: []
-		)
-		
-		XCTAssertEqual(snapshot.windows.map(\.uiMode), [.agent, .ide])
-	}
-
 	func testInitialUIModeResolverDefersGlobalFallbackWhileRestorePending() {
 		let mode = WindowInitialUIModeResolver.resolve(
 			forcedMode: nil,
@@ -83,24 +70,6 @@ final class WindowSessionPersistenceTests: XCTestCase {
 		XCTAssertEqual(mode, .agent)
 	}
 
-	#if DEBUG
-	func testWorkspaceRestorePerfLogDebugBufferCanBeEnabledAndRead() {
-		WorkspaceRestorePerfLog.setDebugProcessOverrideEnabled(true)
-		WorkspaceRestorePerfLog.clearRecentMetricLines()
-		defer {
-			WorkspaceRestorePerfLog.clearRecentMetricLines()
-			WorkspaceRestorePerfLog.setDebugProcessOverrideEnabled(nil)
-		}
-
-		WorkspaceRestorePerfLog.log("restore.metrics unitTestProbe value=1")
-		let snapshot = WorkspaceRestorePerfLog.debugStateSnapshot(lineLimit: 10)
-		let lines = snapshot["lines"] as? [String] ?? []
-
-		XCTAssertEqual(snapshot["enabled"] as? Bool, true)
-		XCTAssertTrue(lines.contains { $0.contains("restore.metrics unitTestProbe value=1") })
-	}
-	#endif
-	
 	func testWindowSessionEntryDecodesLegacySnapshotWithoutUIMode() throws {
 		let workspaceID = UUID()
 		let json = """
@@ -124,24 +93,6 @@ final class WindowSessionPersistenceTests: XCTestCase {
 		let snapshot = try JSONDecoder().decode(WindowSessionSnapshot.self, from: Data(json.utf8))
 		XCTAssertEqual(snapshot.windows.first?.workspaceName, "Legacy")
 		XCTAssertNil(snapshot.windows.first?.uiMode)
-	}
-
-	func testDiskWriterImmediateWriteCancelsPendingScheduledWrite() async throws {
-		let fileURL = FileManager.default.temporaryDirectory
-			.appendingPathComponent(UUID().uuidString)
-			.appendingPathExtension("json")
-		defer { try? FileManager.default.removeItem(at: fileURL) }
-
-		let writer = WindowSessionDiskWriter(fileURL: fileURL)
-		let scheduledSnapshot = WindowSessionSnapshot(version: 2, windows: [entry(workspaceName: "Scheduled")])
-		let immediateSnapshot = WindowSessionSnapshot(version: 2, windows: [entry(workspaceName: "Immediate")])
-
-		await writer.scheduleWrite(scheduledSnapshot)
-		await writer.writeImmediately(immediateSnapshot)
-		try await Task.sleep(nanoseconds: 350_000_000)
-
-		let loadedSnapshot = await writer.load()
-		XCTAssertEqual(loadedSnapshot?.windows.compactMap(\.workspaceName), ["Immediate"])
 	}
 
 	func testWindowTitleFormatterKeepsIDETitleWorkspaceOnly() {

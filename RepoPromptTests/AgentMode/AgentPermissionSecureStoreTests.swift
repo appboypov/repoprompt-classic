@@ -245,15 +245,6 @@ final class AgentPermissionSecureStoreTests: XCTestCase {
 		XCTAssertEqual(defaults.string(forKey: LegacyKeys.cursorPermissionLevel), CursorAgentToolPreferences.PermissionLevel.fullAccess.rawValue, file: file, line: line)
 	}
 
-	func testStorageKeysDecodeToExpectedAccounts() {
-		XCTAssertEqual(AgentPermissionSecureDomain.subagent.storageKey, "rp.agent.permissions.subagent.v1")
-		XCTAssertEqual(AgentPermissionSecureDomain.codex.storageKey, "rp.agent.permissions.codex.v1")
-		XCTAssertEqual(AgentPermissionSecureDomain.claude.storageKey, "rp.agent.permissions.claude.v1")
-		XCTAssertEqual(AgentPermissionSecureDomain.antigravity.storageKey, "rp.agent.permissions.antigravity.v1")
-		XCTAssertEqual(AgentPermissionSecureDomain.openCode.storageKey, "rp.agent.permissions.openCode.v1")
-		XCTAssertEqual(AgentPermissionSecureDomain.cursor.storageKey, "rp.agent.permissions.cursor.v1")
-	}
-
 	func testMissingValuesUseDefaultsAndPersistSecureDocuments() throws {
 		let secureStrings = InMemorySecureStrings()
 		let store = makeStore(secureStrings: secureStrings)

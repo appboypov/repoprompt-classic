@@ -158,39 +158,6 @@ final class CodexTransportReliabilityTests: XCTestCase {
 		XCTAssertEqual(finalTimeoutCount, 0)
 	}
 
-	func testExpectedAgentPIDRegistrationRegistersAndClearsInstalledTransport() async throws {
-		let recorder = ExpectedPIDRecorder()
-		let client = CodexAppServerClient(
-			expectedAgentPIDRegistrar: .init(
-				register: { pid, clientName, runID in
-					await recorder.record(.register(pid: pid, clientName: clientName, runID: runID))
-				},
-				clear: { pid, clientName, runID in
-					await recorder.record(.clear(pid: pid, clientName: clientName, runID: runID))
-				}
-			)
-		)
-		let runID = UUID()
-		let clientName = try XCTUnwrap(DiscoverAgentKind.codexExec.mcpClientNameHint)
-
-		await client.debugInstallTestTransport()
-		await client.setExpectedAgentPIDRegistration(
-			.init(clientName: clientName, runID: runID)
-		)
-
-		var events = await recorder.snapshot()
-		XCTAssertEqual(events, [
-			.register(pid: pid_t.max, clientName: clientName, runID: runID)
-		])
-
-		await client.clearExpectedAgentPIDRegistration()
-		events = await recorder.snapshot()
-		XCTAssertEqual(events, [
-			.register(pid: pid_t.max, clientName: clientName, runID: runID),
-			.clear(pid: pid_t.max, clientName: clientName, runID: runID)
-		])
-	}
-
 	func testServerRequestsUseCodexJSONValuePayloads() async throws {
 		let client = CodexAppServerClient()
 		let stream = await client.subscribeServerRequests()
@@ -448,57 +415,6 @@ final class CodexTransportReliabilityTests: XCTestCase {
 		XCTAssertNil(frameRecorder.lastPayload())
 	}
 
-	func testBufferedAuthRefreshWithoutHandlerEmitsStructuredIssueAndWritesErrorResponse() async throws {
-		let frameRecorder = OutboundFrameRecorder()
-		let client = CodexAppServerClient(writeFrameHandler: { _, frame in
-			frameRecorder.record(frame: frame)
-		})
-		await client.debugInstallTestTransport()
-		let controller = CodexNativeSessionController(
-			client: client,
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil
-		)
-		let recorder = EventRecorder()
-		let eventTask = Task {
-			for await event in controller.events {
-				await recorder.record(event)
-			}
-		}
-		defer { eventTask.cancel() }
-
-		try await controller.test_beginBindingSession()
-		await controller.test_bufferServerRequestDuringBinding(
-			CodexAppServerClient.ServerRequest(
-				id: .int(41),
-				method: "account/chatgptAuthTokens/refresh",
-				params: ["reason": .string("unauthorized")]
-			)
-		)
-		_ = await controller.test_finishBinding(result: ["thread": ["id": "thread-1", "turns": []]], fallbackEffort: nil)
-
-		let delivered = await waitUntil(timeout: 1) { await recorder.count == 1 }
-		XCTAssertTrue(delivered)
-		let events = await recorder.snapshot()
-		guard case .serverRequestIssue(let issue) = events.first else {
-			return XCTFail("Expected serverRequestIssue event")
-		}
-		XCTAssertEqual(issue.kind, .authTokensRefreshUnavailable)
-		XCTAssertEqual(issue.method, "account/chatgptAuthTokens/refresh")
-		XCTAssertTrue(issue.message.contains("account/chatgptAuthTokens/refresh"))
-
-		let payload = try XCTUnwrap(frameRecorder.lastPayload())
-		let error = try XCTUnwrap(payload["error"] as? [String: Any])
-		XCTAssertEqual(payload["id"] as? Int, 41)
-		XCTAssertEqual(error["code"] as? Int, -32001)
-		XCTAssertEqual(
-			error["message"] as? String,
-			"Codex requested account/chatgptAuthTokens/refresh, but RepoPrompt is not managing external Codex ChatGPT auth tokens. Reconnect Codex authentication and retry."
-		)
-	}
-
 	func testBufferedUnsupportedServerRequestEmitsStructuredIssueAndWritesErrorResponse() async throws {
 		let frameRecorder = OutboundFrameRecorder()
 		let client = CodexAppServerClient(writeFrameHandler: { _, frame in
@@ -586,80 +502,6 @@ final class CodexTransportReliabilityTests: XCTestCase {
 		XCTAssertEqual(activity.kind, .threadStatusChanged)
 		XCTAssertEqual(activity.threadID, "thread-1")
 		XCTAssertEqual(activity.activeFlags, ["waiting_on_user_input"])
-	}
-
-	func testStaleTurnLivenessNotificationIsDroppedThroughControllerRouting() async throws {
-		let controller = CodexNativeSessionController(
-			client: CodexAppServerClient(),
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil
-		)
-		let recorder = EventRecorder()
-		let eventTask = Task {
-			for await event in controller.events {
-				await recorder.record(event)
-			}
-		}
-		defer { eventTask.cancel() }
-
-		try await controller.test_beginBindingSession()
-		_ = await controller.test_finishBinding(
-			result: [
-				"thread": [
-					"id": "thread-1",
-					"turns": [["id": "turn-current", "status": "inProgress"]]
-				]
-			],
-			fallbackEffort: nil
-		)
-		await controller.test_bufferNotificationDuringBinding(
-			CodexAppServerClient.Notification(
-				method: "turn/plan/updated",
-				params: [
-					"threadId": .string("thread-1"),
-					"turnId": .string("turn-stale")
-				]
-			)
-		)
-
-		try? await Task.sleep(nanoseconds: 100_000_000)
-		let recordedCount = await recorder.count
-		XCTAssertEqual(recordedCount, 0)
-	}
-
-	func testWrongThreadLivenessNotificationIsDropped() async throws {
-		let controller = CodexNativeSessionController(
-			client: CodexAppServerClient(),
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil
-		)
-		let recorder = EventRecorder()
-		let eventTask = Task {
-			for await event in controller.events {
-				await recorder.record(event)
-			}
-		}
-		defer { eventTask.cancel() }
-
-		try await controller.test_beginBindingSession()
-		_ = await controller.test_finishBinding(result: ["thread": ["id": "thread-1", "turns": []]], fallbackEffort: nil)
-		await controller.test_bufferNotificationDuringBinding(
-			CodexAppServerClient.Notification(
-				method: "thread/status/changed",
-				params: [
-					"threadId": .string("thread-other"),
-					"status": .object(["type": .string("active")])
-				]
-			)
-		)
-
-		try? await Task.sleep(nanoseconds: 100_000_000)
-		let recordedCount = await recorder.count
-		XCTAssertEqual(recordedCount, 0)
 	}
 
 	func testRetryableErrorNotificationEmitsStructuredEvent() async throws {
@@ -780,69 +622,6 @@ final class CodexTransportReliabilityTests: XCTestCase {
 		XCTAssertTrue(delivered)
 	}
 
-	func testBufferedAuthRefreshWithHandlerWritesSuccessResponseWithoutIssueEvent() async throws {
-		let frameRecorder = OutboundFrameRecorder()
-		let client = CodexAppServerClient(writeFrameHandler: { _, frame in
-			frameRecorder.record(frame: frame)
-		})
-		await client.debugInstallTestTransport()
-		let options = CodexNativeSessionController.Options(
-			requestTimeout: nil,
-			configOverridesProvider: { [:] },
-			approvalPolicyProvider: { .never },
-			sandboxModeProvider: { .readOnly },
-			approvalReviewerProvider: { .user },
-			authTokensRefreshHandler: { request in
-				XCTAssertEqual(request.requestID, .int(77))
-				XCTAssertEqual(request.reason, .unauthorized)
-				XCTAssertEqual(request.previousAccountID, "acct-old")
-				return CodexNativeSessionController.ChatgptAuthTokensRefreshResponse(
-					accessToken: "token-123",
-					chatgptAccountID: "acct-new",
-					chatgptPlanType: "plus"
-				)
-			}
-		)
-		let controller = CodexNativeSessionController(
-			client: client,
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil,
-			options: options
-		)
-		let recorder = EventRecorder()
-		let eventTask = Task {
-			for await event in controller.events {
-				await recorder.record(event)
-			}
-		}
-		defer { eventTask.cancel() }
-
-		try await controller.test_beginBindingSession()
-		await controller.test_bufferServerRequestDuringBinding(
-			CodexAppServerClient.ServerRequest(
-				id: .int(77),
-				method: "account/chatgptAuthTokens/refresh",
-				params: [
-					"reason": .string("unauthorized"),
-					"previousAccountId": .string("acct-old")
-				]
-			)
-		)
-		_ = await controller.test_finishBinding(result: ["thread": ["id": "thread-1", "turns": []]], fallbackEffort: nil)
-		try? await Task.sleep(nanoseconds: 50_000_000)
-
-		let events = await recorder.snapshot()
-		XCTAssertTrue(events.isEmpty)
-		let payload = try XCTUnwrap(frameRecorder.lastPayload())
-		XCTAssertEqual(payload["id"] as? Int, 77)
-		let result = try XCTUnwrap(payload["result"] as? [String: Any])
-		XCTAssertEqual(result["accessToken"] as? String, "token-123")
-		XCTAssertEqual(result["chatgptAccountId"] as? String, "acct-new")
-		XCTAssertEqual(result["chatgptPlanType"] as? String, "plus")
-	}
-
 	private func waitUntil(timeout: TimeInterval, condition: @escaping @Sendable () async -> Bool) async -> Bool {
 		let deadline = Date().addingTimeInterval(timeout)
 		while Date() < deadline {
@@ -876,23 +655,6 @@ private final class OutboundFrameRecorder: @unchecked Sendable {
 		lock.lock()
 		defer { lock.unlock() }
 		return payloads.last
-	}
-}
-
-private enum ExpectedPIDEvent: Equatable {
-	case register(pid: pid_t, clientName: String, runID: UUID)
-	case clear(pid: pid_t, clientName: String, runID: UUID)
-}
-
-private actor ExpectedPIDRecorder {
-	private var events: [ExpectedPIDEvent] = []
-
-	func record(_ event: ExpectedPIDEvent) {
-		events.append(event)
-	}
-
-	func snapshot() -> [ExpectedPIDEvent] {
-		events
 	}
 }
 

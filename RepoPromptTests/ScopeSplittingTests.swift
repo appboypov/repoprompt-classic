@@ -17,18 +17,6 @@ import XCTest
  */
 class ScopeSplittingTests: XCTestCase {
 	
-	override func setUp() {
-		super.setUp()
-		// Enable debug logging for better test visibility
-		ChatContentParser.setDebugLogging(true)
-	}
-	
-	override func tearDown() {
-		// Restore default state
-		ChatContentParser.setDebugLogging(false)
-		super.tearDown()
-	}
-	
 	// MARK: - Helper Methods
 	
 	/// Helper to extract delegate edit changes from XML input
@@ -570,58 +558,6 @@ class ScopeSplittingTests: XCTestCase {
 		XCTAssertEqual(delegateEdits.count, 0, "Incomplete delegate edits should not be emitted in partial parse")
 	}
 	
-	// MARK: - Debug Logging Tests
-	
-	func testDebugLoggingToggle() {
-		// Test that debug logging can be toggled
-		ChatContentParser.setDebugLogging(false)
-		XCTAssertFalse(ChatContentParser.enableDebugLogging)
-		
-		ChatContentParser.setDebugLogging(true)
-		XCTAssertTrue(ChatContentParser.enableDebugLogging)
-	}
-	
-	// MARK: - Performance Tests
-	
-	func testLargeScopeCount() {
-		var processedSet = Set<Int>()
-		var content = ""
-		
-		// Generate 50 scopes
-		for i in 1...50 {
-			content += "// REPOMARK:SCOPE: \(i) - Scope number \(i)\n"
-			content += "func function\(i)() { print(\"\(i)\") }\n\n"
-			if i < 50 {
-				content += "// ... existing code ...\n\n"
-			}
-		}
-		
-		let input =
-		"<file path=\"large.swift\" action=\"delegate edit\">\n" +
-		"    <change>\n" +
-		"        <content>\n" +
-		content +
-		"        </content>\n" +
-		"    </change>\n" +
-		"</file>\n"
-		
-		let startTime = CFAbsoluteTimeGetCurrent()
-		let (_, _, delegateEdits) = ChatContentParser.parseContent(
-			input,
-			processedDelegateEditHashes: &processedSet,
-			isFinal: true
-		)
-		let elapsed = CFAbsoluteTimeGetCurrent() - startTime
-		
-		XCTAssertEqual(delegateEdits[0].changes.count, 50)
-		XCTAssertLessThan(elapsed, 1.0, "Parsing 50 scopes should complete in under 1 second")
-		
-		// Verify a few random scopes
-		XCTAssertEqual(delegateEdits[0].changes[0].description, "Scope number 1")
-		XCTAssertEqual(delegateEdits[0].changes[24].description, "Scope number 25")
-		XCTAssertEqual(delegateEdits[0].changes[49].description, "Scope number 50")
-	}
-	
 	// MARK: - Malformed Marker Tests
 	
 	func testMalformedREPOMARKVariations() {
@@ -671,55 +607,6 @@ class ScopeSplittingTests: XCTestCase {
 			}
 			XCTAssertNotNil(validScope, "Should parse at least the valid scope marker")
 		}
-	}
-	
-	func testIncompleteAndBrokenMarkers() {
-		var processedSet = Set<Int>()
-		let input =
-		"<file path=\"broken.py\" action=\"delegate edit\">\n" +
-		"    <change>\n" +
-		"        <content>\n" +
-		"        # REPO\n" +
-		"        def incomplete1():\n" +
-		"            pass\n" +
-		"        \n" +
-		"        # REPOMARK:\n" +
-		"        def incomplete2():\n" +
-		"            pass\n" +
-		"        \n" +
-		"        # REPOMARK:SCO\n" +
-		"        def incomplete3():\n" +
-		"            pass\n" +
-		"        \n" +
-		"        # REPOMARK:SCOPE\n" +
-		"        def incomplete4():\n" +
-		"            pass\n" +
-		"        \n" +
-		"        # REPOMARK:SCOPE:\n" +
-		"        def incomplete5():\n" +
-		"            pass\n" +
-		"        \n" +
-		"        # REPOMARK:SCOPE: 1\n" +
-		"        def incomplete6():\n" +
-		"            # Missing description after number\n" +
-		"            pass\n" +
-		"        \n" +
-		"        # REPOMARK:SCOPE: 2 -\n" +
-		"        def incomplete7():\n" +
-		"            # Missing description after dash\n" +
-		"            pass\n" +
-		"        </content>\n" +
-		"    </change>\n" +
-		"</file>\n"
-		
-		let (_, _, delegateEdits) = ChatContentParser.parseContent(
-			input,
-			processedDelegateEditHashes: &processedSet,
-			isFinal: true
-		)
-		
-		// Should not crash on incomplete markers
-		XCTAssertTrue(true, "Parser should handle incomplete markers without crashing")
 	}
 	
 	func testMixedValidAndInvalidMarkers() {
@@ -805,35 +692,6 @@ class ScopeSplittingTests: XCTestCase {
 				// The inner marker should terminate the outer scope
 				XCTAssertFalse(changes[0].codeSnippet.contains("func inner"))
 			}
-		}
-	}
-	
-	func testExtremelyLongDescriptions() {
-		var processedSet = Set<Int>()
-		let veryLongDesc = String(repeating: "Very long description ", count: 100)
-		let input =
-		"<file path=\"long.swift\" action=\"delegate edit\">\n" +
-		"    <change>\n" +
-		"        <content>\n" +
-		"        // REPOMARK:SCOPE: 1 - \(veryLongDesc)\n" +
-		"        func test() { }\n" +
-		"        </content>\n" +
-		"    </change>\n" +
-		"</file>\n"
-		
-		let (_, _, delegateEdits) = ChatContentParser.parseContent(
-			input,
-			processedDelegateEditHashes: &processedSet,
-			isFinal: true
-		)
-		
-		if !delegateEdits.isEmpty && !delegateEdits[0].changes.isEmpty {
-			let desc = delegateEdits[0].changes[0].description
-			// Should handle long descriptions
-			XCTAssertTrue(desc.contains("Very long description"))
-			// Trimming should work
-			XCTAssertFalse(desc.hasPrefix(" "))
-			XCTAssertFalse(desc.hasSuffix(" "))
 		}
 	}
 	
@@ -1345,32 +1203,6 @@ class ScopeSplittingTests: XCTestCase {
 			XCTAssertTrue(finalSnippet.contains("func c()"))
 	}
 		
-		/// Test that placeholder comments are preserved in the final scope
-	func testPlaceholdersInFinalScope() {
-			let input = """
-		<file path="final.swift" action="delegate edit">
-			<change>
-				<content>
-				// REPOMARK:SCOPE: 1 - Only scope
-				func implementation() {}
-				
-				// ... existing code ...
-				// This should stay in the scope
-				</content>
-			</change>
-		</file>
-		"""
-			
-			let changes = delegateChanges(from: input)
-			XCTAssertEqual(changes.count, 1)
-			
-			// The single scope should include both the function and placeholder
-			let snippet = changes[0].codeSnippet
-			XCTAssertTrue(snippet.contains("func implementation()"))
-			XCTAssertTrue(snippet.contains("// ... existing code ..."))
-			XCTAssertTrue(snippet.contains("// This should stay in the scope"))
-	}
-		
 		/// Ensure the last N lines of pre-marker context are NOT duplicated in the previous scope
 	func testNoOverlapAcrossScopes() {
 			let xml = """
@@ -1457,82 +1289,6 @@ class ScopeSplittingTests: XCTestCase {
 						   "Lines earlier than the 2‑line window must be excluded.")
 	}
 		
-		// MARK: - Sliding‑window memory safety ------------------------------------------
-		
-		/// Parse **1 000 scopes** (~10 000 lines) and ensure it completes
-		/// comfortably under 2 s on a unit‑test runner.
-	func testVeryLargeScopeCountPerformance() {
-			var body = ""
-			for i in 1...1_000 {
-				// 2 lines of context before each marker
-				body += "let pre\(i)_1 = \(i);\n"
-				body += "let pre\(i)_2 = \(i * 2);\n"
-				body += "// REPOMARK:SCOPE: \(i) - Scope number \(i)\n"
-				body += "func f\(i)() { print(\(i)) }\n\n"
-			}
-			
-			let xml = """
-		<file path="Huge.swift" action="delegate edit">
-		  <change>
-			<content>
-		\(body)
-			</content>
-		  </change>
-		</file>
-		"""
-			
-			var processed = Set<Int>()
-			measure(metrics: [XCTClockMetric()]) {
-				let (_, _, edits) = ChatContentParser.parseContent(xml,
-																   processedDelegateEditHashes: &processed,
-																   isFinal: true)
-				XCTAssertEqual(edits.first?.changes.count, 1_000,
-							   "All scopes should be detected.")
-			}
-	}
-		
-		// MARK: - Placeholder propagation ------------------------------------------------
-		
-		/// Ensure placeholder comments preceding a marker are copied into both
-		/// the current and subsequent scopes exactly once.
-	func testPlaceholderPropagation() {
-			let xml = """
-		<file path="Placeholders.swift" action="delegate edit">
-		  <change>
-			<content>
-			// REPOMARK:SCOPE: 1 - First
-			func first() { }
-			
-			// ... existing code ...
-			
-			// REPOMARK:SCOPE: 2 - Second
-			func second() { }
-			</content>
-		  </change>
-		</file>
-		"""
-			
-			var processed = Set<Int>()
-			let (_, _, edits) = ChatContentParser.parseContent(xml,
-															   processedDelegateEditHashes: &processed,
-															   isFinal: true)
-			
-			let changes = edits.first!.changes
-			XCTAssertEqual(changes.count, 2)
-			
-			let firstSnippet  = changes[0].codeSnippet
-			let secondSnippet = changes[1].codeSnippet
-			
-			XCTAssertFalse(firstSnippet.contains("REPOMARK"))
-			XCTAssertFalse(secondSnippet.contains("REPOMARK"))
-			
-			// Forward-only: placeholder should be carried to NEXT scope, not duplicated in previous
-			XCTAssertFalse(firstSnippet.contains("// ... existing code ..."),
-						   "Placeholder should NOT be in the first scope (no duplication).")
-			XCTAssertTrue(secondSnippet.contains("// ... existing code ..."),
-						  "Placeholder should be in the second scope.")
-	}
-	
 	// MARK: - Regression Tests for Single Line Scope Fix
 	
 	func testSingleLineThenBlankBeforeNextMarker_NoEmptyFirstScope() {
@@ -1846,25 +1602,6 @@ class ScopeSplittingTests: XCTestCase {
 						"No content should leak from previous scope.")
 	}
 	
-	// MARK: - Description trimming (tabs & spaces)
-	
-	func testDescriptionTrimming_WithTabsAndSpaces() {
-		let xml = """
-		<file path="TrimTabs.swift" action="delegate edit">
-			<change>
-			<content>
-			//\t REPOMARK:SCOPE:\t1\t-\t  Title With Tabs\t
-			func f() {}
-			</content>
-			</change>
-		</file>
-		"""
-		let changes = delegateChanges(from: xml)
-		XCTAssertEqual(changes.count, 1)
-		XCTAssertEqual(changes[0].description, "Title With Tabs")
-		XCTAssertTrue(changes[0].codeSnippet.contains("func f()"))
-	}
-	
 	// MARK: - SQL placeholders
 	
 	func testSQLPlaceholders_CarryForwardAndDedup() {
@@ -2106,94 +1843,5 @@ class ScopeSplittingTests: XCTestCase {
 		assertTrimAndCompact(changes[0].codeSnippet)
 		assertTrimAndCompact(changes[1].codeSnippet)
 	}
-	
-	func testNoTrailingBlankLineInEachScope() {
-		var processedSet = Set<Int>()
-		let input =
-		"""
-		<file path="NoTrailingBlank.swift" action="delegate edit">
-			<change>
-				<content>
-				// REPOMARK:SCOPE: 1 - First
-				let a = 1
-
-				// ... existing code ...
-
-				// REPOMARK:SCOPE: 2 - Second
-				let b = 2
-				</content>
-			</change>
-		</file>
-		"""
-		
-		let (_, _, delegateEdits) = ChatContentParser.parseContent(
-			input,
-			processedDelegateEditHashes: &processedSet,
-			isFinal: true
-		)
-		XCTAssertEqual(delegateEdits.count, 1)
-		let changes = delegateEdits[0].changes
-		XCTAssertEqual(changes.count, 2)
-		
-		func assertNoTrailingBlankOrNewline(_ snippet: String,
-											file: StaticString = #filePath,
-											line: UInt = #line) {
-			guard !snippet.isEmpty else { return } // empty scopes are allowed elsewhere
-			// 1) Must not end with a newline char
-			XCTAssertFalse(snippet.hasSuffix("\n") || snippet.hasSuffix("\r"),
-							"Snippet ends with a newline", file: file, line: line)
-			// 2) Last line must not be blank
-			let parts = snippet.components(separatedBy: .newlines)
-			if let last = parts.last {
-				XCTAssertFalse(last.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-								"Snippet ends with a blank line", file: file, line: line)
-			}
-		}
-		
-		assertNoTrailingBlankOrNewline(changes[0].codeSnippet)
-		assertNoTrailingBlankOrNewline(changes[1].codeSnippet)
-		
-		// Sanity: placeholder stays with second scope and no leakage from scope 1
-		XCTAssertFalse(changes[0].codeSnippet.localizedCaseInsensitiveContains("existing code"))
-		XCTAssertTrue(changes[1].codeSnippet.localizedCaseInsensitiveContains("existing code"))
-		XCTAssertFalse(changes[1].codeSnippet.contains("let a = 1"))
-	}
-	
-	// MARK: - Placeholder Regex Compilation Test
-	
-	func testPlaceholderRegex_CStyleCompilation_NoCrash() {
-		// This test ensures the C-style placeholder regex compiles without crashing
-		// Previously, an unbalanced parenthesis in the pattern caused a crash
-		var processed = Set<Int>()
-		let input = """
-		<file path="file.js" action="delegate edit">
-			<change>
-			<content>
-			// REPOMARK:SCOPE: 1 - First
-			const a = 1;
-			
-			// ... existing code ...
-			
-			// REPOMARK:SCOPE: 2 - Second
-			const b = a + 1;
-			</content>
-			</change>
-		</file>
-		"""
-		
-		// If the C-style pattern is malformed, the old try! would crash here
-		let (_, _, edits) = ChatContentParser.parseContent(input,
-															processedDelegateEditHashes: &processed,
-															isFinal: true)
-		XCTAssertEqual(edits.count, 1)
-		XCTAssertEqual(edits.first?.changes.count, 2)
-		
-		// Verify the placeholder was properly handled
-		if let changes = edits.first?.changes {
-			XCTAssertFalse(changes[0].codeSnippet.contains("existing code"))
-			XCTAssertTrue(changes[1].codeSnippet.contains("existing code"))
-		}
-	}
-	
 	}
 

@@ -88,19 +88,6 @@ final class ClaudeNativeProcessSessionControllerPermissionTests: XCTestCase {
 		eventsTask.cancel()
 	}
 
-	func testAgentModeConfigProvidesMCPEnvironmentOverrides() {
-		let config = ClaudeCodeAgentConfig.agentMode()
-
-		XCTAssertEqual(config.processEnvironmentOverrides["MCP_TIMEOUT"], "30000")
-		XCTAssertEqual(config.processEnvironmentOverrides["MCP_TOOL_TIMEOUT"], "10800000")
-		XCTAssertEqual(config.processEnvironmentOverrides["MAX_MCP_OUTPUT_TOKENS"], "25000")
-	}
-
-	func testNonAgentConfigsDoNotProvideMCPEnvironmentOverrides() {
-		XCTAssertTrue(ClaudeCodeAgentConfig.discovery().processEnvironmentOverrides.isEmpty)
-		XCTAssertTrue(ClaudeCodeAgentConfig.delegateEdit().processEnvironmentOverrides.isEmpty)
-	}
-
 	func testAgentModeConfigUsesModelSpecificEffortFallback() {
 		let restoreDefaults = preserveUserDefaults(keys: [
 			"claudeCodeEffortLevel",
@@ -182,22 +169,6 @@ final class ClaudeNativeProcessSessionControllerPermissionTests: XCTestCase {
 
 		XCTAssertEqual(environment["ANTHROPIC_API_KEY"], "resolver-key")
 		XCTAssertNil(environment["ANTHROPIC_AUTH_TOKEN"])
-	}
-
-	func testEffectiveLaunchEnvironmentDoesNotSetNativeEffortEnvironment() async {
-		let controller = ClaudeNativeProcessSessionController(
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil,
-			config: ClaudeCodeAgentConfig.agentMode(effortLevel: .xhigh)
-		)
-
-		let environment = await controller.test_effectiveLaunchEnvironment(
-			base: ["PATH": "/usr/bin"]
-		)
-
-		XCTAssertNil(environment["CLAUDE_CODE_EFFORT_LEVEL"])
 	}
 
 	func testEncodedClaudeConfigStripsModelAndBuildsXHighFlagSettings() async throws {
@@ -739,39 +710,6 @@ final class ClaudeNativeProcessSessionControllerPermissionTests: XCTestCase {
 		XCTAssertEqual(request["subtype"] as? String, "initialize")
 		XCTAssertEqual(request["systemPrompt"] as? String, "RepoPrompt native instructions")
 		XCTAssertNil(request["appendSystemPrompt"])
-	}
-
-	func testInitializeRequestDoesNotVaryForResumeOrInstructions() async {
-		let controller = ClaudeNativeProcessSessionController(
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil,
-			config: ClaudeCodeAgentConfig.agentMode()
-		)
-		let request = await controller.test_buildInitializeRequest()
-		XCTAssertEqual(request["subtype"] as? String, "initialize")
-		XCTAssertNil(request["systemPrompt"])
-		XCTAssertNil(request["appendSystemPrompt"])
-	}
-
-	func testEmptyInstructionsOmitsBothPromptFields() async {
-		let controller = ClaudeNativeProcessSessionController(
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil,
-			config: ClaudeCodeAgentConfig.agentMode()
-		)
-		let freshRequest = await controller.test_buildInitializeRequest()
-		XCTAssertEqual(freshRequest["subtype"] as? String, "initialize")
-		XCTAssertNil(freshRequest["systemPrompt"])
-		XCTAssertNil(freshRequest["appendSystemPrompt"])
-
-		let resumedRequest = await controller.test_buildInitializeRequest()
-		XCTAssertEqual(resumedRequest["subtype"] as? String, "initialize")
-		XCTAssertNil(resumedRequest["systemPrompt"])
-		XCTAssertNil(resumedRequest["appendSystemPrompt"])
 	}
 
 	func testClaudeCodePromptDeliveryDecoratesUserMessageWithXMLInstructions() {

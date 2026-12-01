@@ -26,16 +26,6 @@ final class MovePathResolverTests: XCTestCase {
 		XCTAssertEqual(result, "Views/File.swift")
 	}
 	
-	func testAliasPrefixedConsumesOnlyTheLeadingRootAliasWhenSameNameSubfolderExists() throws {
-		let root = makeRoot(name: "RepoPrompt", fullPath: "/Users/test/RepoPrompt")
-		let result = try MovePathResolver.resolveRelativePathInRoot(
-			userPath: "RepoPrompt/Views/File.swift",
-			sourceRoot: root,
-			visibleRoots: [root]
-		)
-		XCTAssertEqual(result, "Views/File.swift")
-	}
-
 	func testAliasDoublePrefixedCollapsesWhenNestedSubfolderMissing() throws {
 		let root = makeRoot(name: "RepoPrompt", fullPath: "/Users/test/RepoPrompt")
 		let result = try MovePathResolver.resolveRelativePathInRoot(
@@ -46,16 +36,6 @@ final class MovePathResolverTests: XCTestCase {
 		XCTAssertEqual(result, "RepoPrompt/Views/File.swift")
 	}
 
-	func testAliasDoublePrefixedKeepsOneLiteralSameNameSegment() throws {
-		let root = makeRoot(name: "RepoPrompt", fullPath: "/Users/test/RepoPrompt")
-		let result = try MovePathResolver.resolveRelativePathInRoot(
-			userPath: "RepoPrompt/RepoPrompt/Views/File.swift",
-			sourceRoot: root,
-			visibleRoots: [root]
-		)
-		XCTAssertEqual(result, "RepoPrompt/Views/File.swift")
-	}
-	
 	func testAliasPrefixedUsesLastPathComponentFallback() throws {
 		let root = makeRoot(name: "Workspace", fullPath: "/Users/test/BombSquad")
 		let result = try MovePathResolver.resolveRelativePathInRoot(

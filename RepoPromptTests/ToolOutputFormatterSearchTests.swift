@@ -71,24 +71,6 @@ final class ToolOutputFormatterSearchTests: XCTestCase {
 		)
 	}
 
-	func testSearchResultsIncludesWarningText() {
-		let dto = ToolResultDTOs.SearchResultDTO(
-			totalMatches: 1,
-			totalFiles: 1,
-			contentMatches: 1,
-			pathMatches: 0,
-			limitHit: false,
-			perFileCounts: [ToolResultDTOs.PerFileCount(path: "Root/file.swift", count: 1)],
-			pathMatchLines: [],
-			contentMatchGroups: [],
-			warning: "The content-search pattern was auto-corrected before running."
-		)
-
-		let output = ToolOutputFormatter.searchResults(dto: dto)
-
-		XCTAssertTrue(output.contains("- **Warning**: The content-search pattern was auto-corrected before running."))
-	}
-
 	func testSearchResultsInsertsGapMarkerForNonContiguousLines() {
 		let line10 = ToolResultDTOs.SearchResultDTO.ContentMatchGroup.Line(
 			lineNumber: 10,

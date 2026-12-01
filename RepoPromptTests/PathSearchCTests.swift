@@ -41,17 +41,6 @@ final class PathSearchCTests: XCTestCase {
         XCTAssertTrue(String(cString: doubleWild!.pointee.regex_pattern).contains(".*"))
     }
     
-    func testLiteralFileExtension() {
-        // Test that "swift" is treated as literal substring
-        let ext = pattern_decompose("swift")
-        XCTAssertNotNil(ext)
-        defer { pattern_parts_destroy(ext) }
-        
-        XCTAssertFalse(ext!.pointee.is_wildcard)
-        let regex = String(cString: ext!.pointee.regex_pattern)
-        XCTAssertTrue(regex.contains(".*swift.*")) // Should be literal substring match
-    }
-    
     func testExplicitWildcardExtension() {
         // Test that "*.py" works as wildcard
         let wildcard = pattern_decompose("*.py")

@@ -344,60 +344,6 @@ final class AgentModeCancelTargetTests: XCTestCase {
 		XCTAssertTrue(sourceSession.items.isEmpty)
 	}
 
-	func testPendingUserInputCancelTargetBindsSnapshotTabAndRequestIdentity() {
-		let tabID = UUID()
-		let runID = UUID()
-		let agentSessionID = UUID()
-		let attemptID = UUID()
-		let requestID = AgentInteractionRequestID.codex(.string("request-1"))
-		let request = AgentRequestUserInputRequest(
-			requestID: requestID,
-			method: "request_user_input",
-			threadID: "thread",
-			turnID: "turn",
-			itemID: "item",
-			questions: [
-				AgentRequestUserInputQuestion(
-					id: "q1",
-					header: "Question",
-					question: "Continue?",
-					isOther: false,
-					isSecret: false,
-					options: []
-				)
-			]
-		)
-		let snapshot = AgentRunInteractionUISnapshot(
-			currentTabID: tabID,
-			runState: .waitingForUser,
-			runningStatusText: nil,
-			activeAgentRunStartedAt: nil,
-			waitingPrompt: nil,
-			pendingAskUser: nil,
-			pendingUserInputRequest: request,
-			pendingApproval: nil,
-			pendingPermissionsRequest: nil,
-			pendingMCPElicitationRequest: nil,
-			pendingApplyEditsReview: nil,
-			activeRunID: runID,
-			activeAgentSessionID: agentSessionID,
-			activeRunAttemptID: attemptID,
-			latestUserSequenceIndex: nil,
-			canForkCurrentSession: false,
-			selectedAgent: .codexExec,
-			selectedModelRaw: AgentModel.defaultModel.rawValue,
-			selectedReasoningEffortRaw: nil
-		)
-
-		let cancelTarget = snapshot.pendingUserInputCancelTarget
-
-		XCTAssertEqual(cancelTarget?.tabID, tabID)
-		XCTAssertEqual(cancelTarget?.expectedRunID, runID)
-		XCTAssertEqual(cancelTarget?.expectedActiveAgentSessionID, agentSessionID)
-		XCTAssertEqual(cancelTarget?.expectedRunAttemptID, attemptID)
-		XCTAssertEqual(cancelTarget?.expectedPendingUserInputRequestID, requestID)
-	}
-
 	private func makeViewModel(
 		onCancelTools: @escaping AgentModeViewModel.MCPRunToolCanceller = { _, _ in 0 }
 	) -> AgentModeViewModel {

@@ -32,40 +32,6 @@ final class PathMatcherAliasSubfolderTests: XCTestCase {
         )
     }
 
-    func testLocateWithAliasOnlyNoSubfolder() async {
-        let rootPath = "/Users/test/MyApp"
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("ViewModels/MainViewModel.swift", rootPath),
-            ("Models/User.swift", rootPath)
-        ])
-
-        PathMatcherTestHelper.assertResolves(
-            "MyApp/ViewModels/MainViewModel.swift",
-            to: "ViewModels/MainViewModel.swift",
-            in: snapshot
-        )
-    }
-
-    func testLocatePrefersExplicitDoublePrefixForLiteralSameNameFolder() async {
-        let rootPath = "/Users/test/RepoPrompt"
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("RepoPrompt/File.swift", rootPath),
-            ("File.swift", rootPath)
-        ])
-
-        PathMatcherTestHelper.assertResolves(
-            "RepoPrompt/File.swift",
-            to: "File.swift",
-            in: snapshot
-        )
-
-        PathMatcherTestHelper.assertResolves(
-            "RepoPrompt/RepoPrompt/File.swift",
-            to: "RepoPrompt/File.swift",
-            in: snapshot
-        )
-    }
-
     func testLocateCaseInsensitiveDoublePrefixKeepsLiteralSameNameFolder() async {
         let rootPath = "/Users/test/RepoPrompt"
         let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [

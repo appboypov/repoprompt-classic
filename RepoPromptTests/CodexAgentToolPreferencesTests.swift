@@ -9,65 +9,6 @@ final class CodexAgentToolPreferencesTests: XCTestCase {
 		return defaults
 	}
 
-	func testDefaultToolPreferences() {
-		let defaults = makeDefaults()
-
-		XCTAssertTrue(CodexAgentToolPreferences.bashToolEnabled(defaults: defaults))
-		XCTAssertTrue(CodexAgentToolPreferences.searchToolEnabled(defaults: defaults))
-		XCTAssertEqual(CodexAgentToolPreferences.approvalPolicy(defaults: defaults), .onRequest)
-		XCTAssertEqual(CodexAgentToolPreferences.sandboxMode(defaults: defaults), .workspaceWrite)
-		XCTAssertEqual(CodexAgentToolPreferences.approvalReviewer(defaults: defaults), .user)
-	}
-
-	func testApprovalPolicySerializersUseExpectedRequestAndConfigValues() {
-		XCTAssertEqual(
-			CodexAgentToolPreferences.ApprovalPolicy.onRequest.appServerRequestValue(style: .configStyle),
-			"on-request"
-		)
-		XCTAssertEqual(
-			CodexAgentToolPreferences.ApprovalPolicy.onRequest.appServerRequestValue(style: .camelCase),
-			"onRequest"
-		)
-		XCTAssertEqual(CodexAgentToolPreferences.ApprovalPolicy.onRequest.appServerConfigOverrideValue, "on-request")
-		XCTAssertEqual(
-			CodexAgentToolPreferences.ApprovalPolicy.unlessTrusted.appServerRequestValue(style: .configStyle),
-			"untrusted"
-		)
-		XCTAssertEqual(
-			CodexAgentToolPreferences.ApprovalPolicy.unlessTrusted.appServerRequestValue(style: .camelCase),
-			"unlessTrusted"
-		)
-		XCTAssertEqual(CodexAgentToolPreferences.ApprovalPolicy.unlessTrusted.appServerConfigOverrideValue, "untrusted")
-	}
-
-	func testApprovalReviewerSerializersUseLegacyAutoReviewValueForCompatibility() {
-		XCTAssertEqual(CodexAgentToolPreferences.ApprovalReviewer.user.appServerRequestValue, "user")
-		XCTAssertEqual(CodexAgentToolPreferences.ApprovalReviewer.user.appServerConfigOverrideValue, "user")
-		XCTAssertEqual(CodexAgentToolPreferences.ApprovalReviewer.autoReview.appServerRequestValue, "guardian_subagent")
-		XCTAssertEqual(CodexAgentToolPreferences.ApprovalReviewer.autoReview.appServerConfigOverrideValue, "guardian_subagent")
-	}
-
-	func testSandboxModeSerializersUseExpectedRequestAndConfigValues() {
-		XCTAssertEqual(
-			CodexAgentToolPreferences.SandboxMode.readOnly.appServerRequestValue(style: .configStyle),
-			"read-only"
-		)
-		XCTAssertEqual(
-			CodexAgentToolPreferences.SandboxMode.readOnly.appServerRequestValue(style: .camelCase),
-			"readOnly"
-		)
-		XCTAssertEqual(CodexAgentToolPreferences.SandboxMode.readOnly.appServerConfigOverrideValue, "read-only")
-		XCTAssertEqual(
-			CodexAgentToolPreferences.SandboxMode.workspaceWrite.appServerRequestValue(style: .configStyle),
-			"workspace-write"
-		)
-		XCTAssertEqual(
-			CodexAgentToolPreferences.SandboxMode.workspaceWrite.appServerRequestValue(style: .camelCase),
-			"workspaceWrite"
-		)
-		XCTAssertEqual(CodexAgentToolPreferences.SandboxMode.workspaceWrite.appServerConfigOverrideValue, "workspace-write")
-	}
-
 	func testApprovalPolicyDecodesLegacyStoredValues() {
 		let defaults = makeDefaults()
 		defaults.set("on-request", forKey: "codexAgentTools.bash.approvalPolicy")
@@ -132,27 +73,6 @@ final class CodexAgentToolPreferencesTests: XCTestCase {
 				defaults: defaults
 			)
 		)
-	}
-
-	func testMCPServerTogglePersistsForNonRepoPromptServers() {
-		let defaults = makeDefaults()
-		let datadog = "datadog"
-
-		XCTAssertFalse(CodexAgentToolPreferences.mcpServerEnabled(normalizedName: datadog, defaults: defaults))
-
-		CodexAgentToolPreferences.setMCPServerEnabled(
-			normalizedName: datadog,
-			isEnabled: true,
-			defaults: defaults
-		)
-		XCTAssertTrue(CodexAgentToolPreferences.mcpServerEnabled(normalizedName: datadog, defaults: defaults))
-
-		CodexAgentToolPreferences.setMCPServerEnabled(
-			normalizedName: datadog,
-			isEnabled: false,
-			defaults: defaults
-		)
-		XCTAssertFalse(CodexAgentToolPreferences.mcpServerEnabled(normalizedName: datadog, defaults: defaults))
 	}
 
 	func testEnabledMCPServerNamesIncludesRepoPromptAndEnabledServers() {

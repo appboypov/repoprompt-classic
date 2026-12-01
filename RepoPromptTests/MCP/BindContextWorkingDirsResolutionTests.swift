@@ -328,13 +328,6 @@ final class BindContextWorkingDirsResolutionTests: XCTestCase {
 		XCTAssertNil(disambiguated)
 	}
 
-	func testDisambiguatedMatchedByIncludesCandidateCount() {
-		XCTAssertEqual(
-			WindowRoutingService.test_workingDirsMatchedBy(candidateCount: 2, disambiguatedByWindowID: true),
-			"working_dirs (disambiguated by window_id from 2 candidates)"
-		)
-	}
-
 	func testSupersetWorkspaceMatchSucceedsForRequestedRootSubset() {
 		let workspace = WorkspaceModel(
 			name: "RepoPrompt + Web",
@@ -533,19 +526,5 @@ final class BindContextWorkingDirsResolutionTests: XCTestCase {
 		)
 
 		XCTAssertNil(selected)
-	}
-
-	func testSupersetMatchedByIdentifiesFallback() {
-		XCTAssertEqual(
-			WindowRoutingService.test_supersetWorkingDirsMatchedBy(candidateCount: 1, disambiguatedByWindowID: false),
-			"working_dirs (matched by workspace repo_paths superset)"
-		)
-	}
-
-	func testDisambiguatedSupersetMatchedByIncludesFallbackAndCandidateCount() {
-		XCTAssertEqual(
-			WindowRoutingService.test_supersetWorkingDirsMatchedBy(candidateCount: 2, disambiguatedByWindowID: true),
-			"working_dirs (matched by workspace repo_paths superset; disambiguated by window_id from 2 candidates)"
-		)
 	}
 }

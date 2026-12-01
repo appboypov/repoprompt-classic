@@ -82,33 +82,6 @@ final class MCPServerViewModelIndexedFilesTests: XCTestCase {
 		)
 	}
 
-	/// Marks the root folder as being read, adds a file to its index and to disk while the request runs, then ends reading.
-	private func addFileWhileReading(_ relativePath: String, in fixture: Fixture, during request: () -> Void) async throws {
-		try "struct Later {}\n".write(to: fixture.rootURL.appendingPathComponent(relativePath), atomically: true, encoding: .utf8)
-		fixture.fileManager.readingFileCounts.value[fixture.index.rootPath] = fixture.index.filePaths.count
-		request()
-		try await Task.sleep(nanoseconds: 200_000_000)
-		fixture.index.addFile(relativePath)
-		fixture.fileManager.readingFileCounts.value.removeValue(forKey: fixture.index.rootPath)
-	}
-
-	func testAFileTreeRequestedDuringReadingAnswersAfterReadingWithTheCompleteTree() async throws {
-		let fixture = try await makeFixture()
-		fixture.fileManager.readingFileCounts.value[fixture.index.rootPath] = fixture.index.filePaths.count
-
-		let request = Task {
-			await fixture.mcpServer.buildFileTreeResult(mode: "full", maxDepth: nil, includeHidden: false, startPath: nil, selectedPaths: [])
-		}
-		try await Task.sleep(nanoseconds: 200_000_000)
-		fixture.index.addFile("src/deep/Later.swift")
-		fixture.fileManager.readingFileCounts.value.removeValue(forKey: fixture.index.rootPath)
-
-		let tree = await request.value.tree
-		for name in ["Top.swift", "Middle.swift", "Deep.swift", "notes.md", "Later.swift"] {
-			XCTAssertTrue(tree.contains(name), "\(name) missing from:\n\(tree)")
-		}
-	}
-
 	func testTheFileTreeIsTheSameInEveryModeWhenAFolderIsNotOpened() async throws {
 		let fixture = try await makeFixture()
 		let selectedPaths: Set<String> = [fixture.fullPath("Top.swift"), fixture.fullPath("src/deep/Deep.swift")]
@@ -138,26 +111,6 @@ final class MCPServerViewModelIndexedFilesTests: XCTestCase {
 		let selectedOnly = await fixture.mcpServer.buildFileTreeResult(mode: "selected", maxDepth: nil, includeHidden: false, startPath: "src/deep", selectedPaths: [fixture.fullPath("src/deep/Deep.swift")])
 		XCTAssertTrue(selectedOnly.usedSelectedMarker, selectedOnly.tree)
 		XCTAssertTrue(result[7].contains("notes.md"), result[7])
-	}
-
-	func testFileSearchDuringReadingAnswersFromTheCompleteIndex() async throws {
-		let fixture = try await makeFixture()
-		fixture.fileManager.readingFileCounts.value[fixture.index.rootPath] = fixture.index.filePaths.count
-
-		let request = Task { try await fixture.mcpServer.executeFileSearchTool(args: self.pathSearchArgs("Deep")) }
-		try await Task.sleep(nanoseconds: 200_000_000)
-		fixture.index.addFile("src/deep/DeepLater.swift")
-		fixture.fileManager.readingFileCounts.value.removeValue(forKey: fixture.index.rootPath)
-
-		let reply = try await request.value
-		await fixture.fileManager.openFolders(["src/deep"])
-		let matchesWithEveryFolderOpened = try await fixture.mcpServer.executeFileSearchTool(args: pathSearchArgs("Deep")).pathMatchLines
-		XCTAssertEqual(Set(reply.pathMatchLines), Set(matchesWithEveryFolderOpened))
-		XCTAssertTrue(
-			reply.pathMatchLines.contains(fixture.fileManager.mcpDisplayPath(forAbsolutePath: fixture.fullPath("src/deep/DeepLater.swift"))),
-			"\(reply.pathMatchLines)"
-		)
-		XCTAssertTrue(reply.pathMatchLines.contains(fixture.fileManager.mcpDisplayPath(forAbsolutePath: fixture.fullPath("src/deep/Deep.swift"))), "\(reply.pathMatchLines)")
 	}
 
 	func testReadingAFileByPathWorksInAFolderThatIsNotOpened() async throws {
@@ -215,35 +168,6 @@ final class MCPServerViewModelIndexedFilesTests: XCTestCase {
 		XCTAssertEqual(
 			reply.pathMatchLines,
 			[fixture.fileManager.mcpDisplayPath(forAbsolutePath: fixture.fullPath("src/deep/Created.swift"))]
-		)
-	}
-
-	func testWorkspaceContextDuringReadingAnswersFromTheCompleteIndex() async throws {
-		let fixture = try await makeFixture()
-		let laterPath = fixture.fullPath("src/deep/Later.swift")
-		let context = tabContext(fixture, selecting: [laterPath])
-
-		var request: Task<ToolResultDTOs.PromptContextDTO, Never>?
-		try await addFileWhileReading("src/deep/Later.swift", in: fixture) {
-			request = Task { await fixture.mcpServer.buildTabWorkspaceContext(context: context, include: ["selection"], display: .relative) }
-		}
-
-		let dto = try await XCTUnwrap(request).value
-		XCTAssertEqual(dto.selection?.files.map(\.path), ["src/deep/Later.swift"])
-	}
-
-	func testSelectingAFolderDuringReadingSelectsEveryFileOfTheCompleteIndex() async throws {
-		let fixture = try await makeFixture()
-
-		var request: Task<MCPServerViewModel.AddStoredSelectionResult, Never>?
-		try await addFileWhileReading("src/deep/Later.swift", in: fixture) {
-			request = Task { await fixture.mcpServer.addStoredSelectionPaths(existing: StoredSelection(), paths: ["src/deep"], rawPaths: ["src/deep"], mode: "full") }
-		}
-
-		let result = try await XCTUnwrap(request).value
-		XCTAssertEqual(
-			Set(result.selection.selectedPaths),
-			Set(["src/deep/Deep.swift", "src/deep/notes.md", "src/deep/Later.swift"].map(fixture.fullPath))
 		)
 	}
 

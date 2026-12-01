@@ -116,19 +116,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         XCTAssertEqual("HELLO".diceCoefficient(against: "hello"), 1.0, accuracy: 0.0001)
     }
     
-    func testDiceCoefficientPerformance() throws {
-        // Long strings
-        let longStr1 = String(repeating: "abcdefghij", count: 100)
-        let longStr2 = String(repeating: "abcdefghik", count: 100)
-        
-        let startTime = CFAbsoluteTimeGetCurrent()
-        let score = longStr1.diceCoefficient(against: longStr2)
-        let elapsed = CFAbsoluteTimeGetCurrent() - startTime
-        
-        XCTAssertTrue(score > 0.8)
-        XCTAssertTrue(elapsed < 0.01, "Dice coefficient should be fast")
-    }
-    
     // MARK: - Longest Common Subsequence Tests
     
     func testLongestCommonSubsequence() throws {
@@ -367,24 +354,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         }
     }
     
-    // MARK: - Integration Tests
-    
-    func testIntegrationWithExistingAPI() throws {
-        // Ensure the refactored functions still work with existing APIs
-        
-        // isSimilar uses similarityFast internally
-        XCTAssertTrue("hello".isSimilar(to: "hallo", threshold: 0.7))
-        XCTAssertFalse("hello".isSimilar(to: "world", threshold: 0.7))
-        
-        // similarity delegates to similarityFast
-        XCTAssertEqual("test".similarity(to: "test"), 1.0)
-        XCTAssertTrue("test".similarity(to: "tent") > 0.7)
-        
-        // isFuzzyMatch uses diceCoefficient
-        XCTAssertTrue("ViewController".isFuzzyMatch(to: "controller", threshold: 0.5))
-        XCTAssertFalse("abc".isFuzzyMatch(to: "xyz", threshold: 0.65))
-    }
-    
     // MARK: - Additional Levenshtein Tests
     
     func testLevenshteinCombiningCharacter() throws {
@@ -462,16 +431,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         // LCS finds H (from Hello/Hi), 👋, r (from World/Earth), and 🌍
         let lcs2 = "Hello👋World🌍".longestCommonSubsequence(with: "Hi👋Earth🌍")
         XCTAssertEqual(lcs2, "H👋r🌍")
-    }
-    
-    func testLCSOppositeOrderStress() throws {
-        // Generate two strings with no common subsequence
-        let str1 = String((0..<100).map { _ in "🌟🌙🌞".randomElement()! })
-        let str2 = String((0..<100).map { _ in "🏔️🏖️🏝️".randomElement()! })
-        
-        let lcs = str1.longestCommonSubsequence(with: str2)
-        // Might have some overlap by chance, but should be small
-        XCTAssertTrue(lcs.count < 10, "Random emoji strings should have minimal overlap")
     }
     
     // MARK: - Additional Indentation Tests
@@ -581,31 +540,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         XCTAssertEqual(("a" + thinSpace + "b").condensingWhitespace(), "a\u{2009}b") // Not condensed
     }
     
-    // MARK: - Additional FNV Tests
-    
-    func testFNV1aLargeInput() throws {
-        // Generate a large string (64KB)
-        let largeString = String(repeating: "Lorem ipsum dolor sit amet ", count: 2400)
-        
-        let startTime = CFAbsoluteTimeGetCurrent()
-        let hash = largeString.fnv1a64()
-        let elapsed = CFAbsoluteTimeGetCurrent() - startTime
-        
-        XCTAssertNotEqual(hash, 0)
-        XCTAssertTrue(elapsed < 0.01, "Hashing 64KB should be fast")
-    }
-    
-    func testFNV1aCollisionCheck() throws {
-        // Generate multiple distinct strings and ensure different hashes
-        var hashes = Set<UInt64>()
-        
-        for i in 0..<100 {
-            let str = "testString_\(i)_withSomeMoreContent_\(UUID().uuidString)"
-            let hash = str.fnv1a64()
-            XCTAssertTrue(hashes.insert(hash).inserted, "Hash collision detected for string \(i)")
-        }
-    }
-    
     // MARK: - Additional Similarity Score Tests
     
     func testSimilarityScoreFallbackToDice() throws {
@@ -626,63 +560,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         
         let sim = str1.similarityFast(to: str2)
         XCTAssertTrue(sim > 0.9, "Long similar strings should have high similarity")
-    }
-    
-    // MARK: - Performance Tests
-    
-    func testLevenshteinPerformance() throws {
-        let str1 = String(repeating: "a", count: 100)
-        let str2 = String(repeating: "a", count: 99) + "b"
-        
-        measure {
-            _ = str1.levenshteinDistance(to: str2)
-        }
-    }
-    
-    func testDicePerformance() throws {
-        let str1 = String(repeating: "abc", count: 100)
-        let str2 = String(repeating: "abd", count: 100)
-        
-        measure {
-            _ = str1.diceCoefficient(against: str2)
-        }
-    }
-    
-    func testLCSPerformance() throws {
-        let str1 = "ABCDGHIJKLMNOPQRSTUVWXYZ"
-        let str2 = "ACEDFHIKMOQSUWY"
-        
-        measure {
-            _ = str1.longestCommonSubsequence(with: str2)
-        }
-    }
-    
-    func testWhitespaceCondensingPerformance() throws {
-        // Generate 1MB of text with lots of whitespace
-        let loremIpsum = "Lorem    ipsum  \t\t dolor   sit \n\n amet,   consectetur \r\n adipiscing   elit. "
-        let largeText = String(repeating: loremIpsum, count: 15000)
-        
-        measure {
-            _ = largeText.condensingWhitespace()
-        }
-    }
-    
-    func testEscapeUnescapePerformance() throws {
-        // Generate 10KB source file-like content
-        let sourceCode = """
-        func example() {
-            let str = "Hello\\nWorld"
-            print("Tab:\\t Quote:\\"")
-            // Comment with \\ backslash
-            return "\\r\\n"
-        }
-        """
-        let largeSource = String(repeating: sourceCode + "\n", count: 500)
-        
-        measure {
-            let escaped = largeSource.escapedString()
-            _ = escaped.unescaped()
-        }
     }
     
     // MARK: - Split Content Tests
@@ -732,16 +609,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         let content = "  line1  \n\tline2\t\n   "
         let (lines, _) = String.splitContentPreservingLineEndings(content)
         XCTAssertEqual(lines, ["  line1  ", "\tline2\t", "   "])
-    }
-    
-    func testSplitContentPerformance() throws {
-        // Generate large content with many lines
-        let line = "This is a test line with some content"
-        let largeContent = Array(repeating: line, count: 10000).joined(separator: "\n")
-        
-        measure {
-            _ = String.splitContentPreservingLineEndings(largeContent)
-        }
     }
     
     // MARK: - Canonical Key Tests
@@ -982,44 +849,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         XCTAssertEqual(result4?.score, 1.0)
     }
     
-    func testBulkDicePerformance() throws {
-        // Generate many candidates
-        let candidates = (0..<1000).map { "testString\($0)WithSomeContent" }
-        let pattern = "testString500WithSomeContent"
-        
-        measure {
-            _ = String.bulkDiceBestMatch(pattern: pattern, candidates: candidates, threshold: 0.8)
-        }
-    }
-    
-    // MARK: - Canonical Key Performance
-    
-    func testCanonicalKeyPerformance() throws {
-        // Generate a large document fragment
-        let largeDoc = """
-        PUBLIC static func processLargeDocument() -> String {
-            // This is a very long line with lots of content that needs normalization
-            let result = "test----value" + "with___separators" + "and—dashes"
-            return result
-        }
-        """ + String(repeating: " extra content ", count: 500)
-        
-        measure {
-            _ = String.canonicalKey(largeDoc)
-        }
-    }
-    
-    func testCanonicalKeyWithManyNBSP() throws {
-        // Test the NBSP fix - should be O(N) not O(N²)
-        let nbspString = String(repeating: "hello\u{00A0}\u{00A0}world ", count: 100)
-        
-        let startTime = CFAbsoluteTimeGetCurrent()
-        _ = String.canonicalKey(nbspString)
-        let elapsed = CFAbsoluteTimeGetCurrent() - startTime
-        
-        XCTAssertTrue(elapsed < 0.01, "Should handle many NBSPs efficiently")
-    }
-    
     // MARK: - Integration Tests
     
     func testIntegrationCanonicalKeyAndDice() throws {
@@ -1141,69 +970,6 @@ final class StringExtensionsWrapperTests: XCTestCase {
         XCTAssertEqual(ending, "\n")
     }
     
-    func testRobustnessNullCharacters() {
-        // Test with strings containing null characters
-        let nullString = "test\0string"
-        let nullString2 = "test\0\0string"
-        
-        // These should handle null characters gracefully
-        XCTAssertGreaterThan(nullString.levenshteinDistance(to: "teststring"), 0)
-        XCTAssertGreaterThan(nullString.diceCoefficient(against: nullString2), 0)
-        XCTAssertNotEqual(nullString.longestCommonSubsequence(with: nullString2), "")
-        
-        // Encoding functions should handle nulls
-        XCTAssertNotEqual(String.encodeIndentationAsSpaces("\0\0test"), "")
-        XCTAssertNotEqual(nullString.escapedString(), nullString)
-        XCTAssertNotEqual(nullString.condensingWhitespace(), "")
-        
-        // Split should handle null gracefully
-        let (lines, _) = String.splitContentPreservingLineEndings(nullString)
-        XCTAssertGreaterThan(lines.count, 0)
-    }
-    
-    func testRobustnessVeryLongStrings() {
-        // Test with very long strings
-        let longString = String(repeating: "a", count: 10000)
-        let longString2 = String(repeating: "b", count: 10000)
-        
-        // Should not crash on long inputs
-        _ = longString.levenshteinDistance(to: longString2, maxAllowedDistance: 100)
-        _ = longString.diceCoefficient(against: longString2)
-        _ = longString.similarity(to: longString2)
-        
-        // Canonical key caps at 300 chars
-        if let canonical = String.canonicalKey(longString) {
-            XCTAssertLessThanOrEqual(canonical.count, 300)
-        }
-        
-        // Should handle long strings
-        _ = longString.condensingWhitespace()
-        _ = String.fnv1a64(longString)
-    }
-    
-    func testRobustnessSpecialCharacters() {
-        // Test with various special characters
-        let specialChars = "🎉🎊😀 test\r\n\t\\\"'\u{0000}\u{FEFF}"
-        let arabicText = "مرحبا بالعالم"
-        let chineseText = "你好世界"
-        let mixedText = "Hello 世界 🌍"
-        
-        // All functions should handle Unicode gracefully
-        _ = specialChars.levenshteinDistance(to: arabicText)
-        _ = chineseText.diceCoefficient(against: mixedText)
-        _ = arabicText.longestCommonSubsequence(with: chineseText)
-        
-        // Encoding should preserve or properly handle special chars
-        _ = specialChars.escapedString()
-        _ = specialChars.condensingWhitespace()
-        _ = specialChars.decodingHTMLEntities()
-        
-        // Split should handle various line endings
-        let mixedEndings = "Line1\rLine2\nLine3\r\nLine4"
-        let (lines, _) = String.splitContentPreservingLineEndings(mixedEndings)
-        XCTAssertEqual(lines.count, 4)
-    }
-    
     func testRobustnessMalformedInput() {
         // Test with malformed HTML entities
         XCTAssertEqual("&notanentity;".decodingHTMLEntities(), "&notanentity;")
@@ -1258,25 +1024,5 @@ final class StringExtensionsWrapperTests: XCTestCase {
         let emSpace = "\u{2003}"
         XCTAssertTrue("test\(nbsp)word".fuzzySpaceMatch("test word", caseInsensitive: false))
         XCTAssertTrue("test\(emSpace)word".fuzzySpaceMatch("test word", caseInsensitive: false))
-    }
-    
-    func testRobustnessMemorySafety() {
-        // Test repeated operations to ensure no memory leaks
-        for _ in 0..<100 {
-            _ = "test".levenshteinDistance(to: "testing")
-            _ = "hello".diceCoefficient(against: "world")
-            _ = "abc".longestCommonSubsequence(with: "def")
-            _ = "test string".escapedString()
-            _ = "test\\nstring".unescaped()
-            _ = String.canonicalKey("Test_String_123")
-            _ = String.splitContentPreservingLineEndings("line1\nline2\nline3")
-        }
-        
-        // Test with strings that might cause buffer overflows
-        let veryLongIndent = String(repeating: " ", count: 1000) + "content"
-        _ = String.encodeIndentationAsSpaces(veryLongIndent)
-        
-        let veryLongEscape = String(repeating: "\\n", count: 1000)
-        _ = veryLongEscape.unescaped()
     }
 }

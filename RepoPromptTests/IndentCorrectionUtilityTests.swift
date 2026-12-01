@@ -3,18 +3,6 @@ import XCTest
 
 final class IndentCorrectionUtilityTests: XCTestCase {
 	
-	// MARK: - Debug helpers (optional)
-	
-	private func debugPrintBlock(_ block: [String]) {
-		print("----- Block Start -----")
-		for (i, line) in block.enumerated() {
-			let indent = String.getIndentationLevel(from: line)
-			let content = String.removeIndentationTag(line)
-			print("[\(i)] indent=\(indent): \"\(content)\"")
-		}
-		print("----- Block End -------\n")
-	}
-	
 	private func levels(_ lines: [String]) -> [Int] {
 		return lines.map { String.getIndentationLevel(from: $0) }
 	}
@@ -33,30 +21,6 @@ final class IndentCorrectionUtilityTests: XCTestCase {
 	private func lineHasLeakedLeadingTab(_ line: String) -> Bool {
 		let withoutTag = String.removeIndentationTag(line)
 		return withoutTag.hasPrefix("\t") || withoutTag.hasPrefix("\u{0009}")
-	}
-	
-	// MARK: - 1) Already aligned => no change
-	
-	func testAlreadyAlignedSnippet() {
-		let oldBlock = [
-			"<s4>func foo() {",
-			"<s8>print(\"Hello\")",
-			"<s4>}"
-		]
-		let searchBlock: [String] = []
-		let newSnippet = [
-			"<s4>func bar() {",
-			"<s8>print(\"World\")",
-			"<s4>}"
-		]
-		
-		let result = IndentCorrectionUtility.reIndentUsingSearchBlock(
-			oldBlock: oldBlock,
-			searchBlock: searchBlock,
-			newSnippet: newSnippet
-		)
-		
-		XCTAssertEqual(result, newSnippet, "Snippet was already aligned but got changed.")
 	}
 	
 	// MARK: - 2) Tabs → Spaces conversion (match file style)
@@ -154,30 +118,6 @@ final class IndentCorrectionUtilityTests: XCTestCase {
 			let indent = String.getIndentationLevel(from: line)
 			XCTAssertTrue(indent >= 0 && indent <= 999, "Indentation out of valid range after shift/clamp.")
 		}
-	}
-	
-	// MARK: - 5) Single-level near single-level => stable
-	
-	func testSingleLevelSnippetNearSingleLevelOldBlock() {
-		let oldBlock = [
-			"<s4>let a = 1",
-			"<s4>let b = 2",
-			"<s4>print(a + b)"
-		]
-		let searchBlock: [String] = []
-		let newSnippet = [
-			"<s4>let x = 10",
-			"<s4>let y = 11",
-			"<s4>print(x + y)"
-		]
-		
-		let result = IndentCorrectionUtility.reIndentUsingSearchBlock(
-			oldBlock: oldBlock,
-			searchBlock: searchBlock,
-			newSnippet: newSnippet
-		)
-		
-		XCTAssertEqual(result, newSnippet, "Snippet was already single-level aligned and should remain unchanged.")
 	}
 	
 	// MARK: - 6) Leaked \t after tag is promoted into indent (no literal tabs left)

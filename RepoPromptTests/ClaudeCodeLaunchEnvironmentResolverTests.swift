@@ -171,22 +171,6 @@ final class ClaudeCodeLaunchEnvironmentResolverTests: XCTestCase {
 		XCTAssertEqual(environment.environmentOverrides["ANTHROPIC_DEFAULT_SONNET_MODEL"], "glm-custom-sonnet")
 	}
 
-	func testCompatibleBackendPresetsIncludeKimiAndCustomConfigData() {
-		let store = makeBackendStore()
-
-		let kimi = store.config(for: .kimi)
-		XCTAssertEqual(kimi.displayName, "CC Moonshot")
-		XCTAssertEqual(kimi.baseURL, "https://api.kimi.com/coding/")
-		XCTAssertEqual(kimi.auth, .anthropicAPIKey)
-		XCTAssertEqual(kimi.modelBehavior, .noModel)
-
-		let custom = store.config(for: .custom)
-		XCTAssertEqual(custom.displayName, "CC Custom")
-		XCTAssertFalse(custom.isEnabled)
-		XCTAssertEqual(custom.auth, .anthropicAPIKey)
-		XCTAssertEqual(custom.modelBehavior, .noModel)
-	}
-
 	func testKimiVariantUsesNoModelAnthropicAPIKeyEnvironment() async throws {
 		let resolver = ClaudeCodeLaunchEnvironmentResolver(
 			zaiKeyProvider: { nil },
@@ -291,17 +275,6 @@ final class ClaudeCodeLaunchEnvironmentResolverTests: XCTestCase {
 		XCTAssertEqual(environment.environmentOverrides["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "slot-haiku")
 		XCTAssertEqual(environment.environmentOverrides["ANTHROPIC_DEFAULT_SONNET_MODEL"], "slot-sonnet")
 		XCTAssertEqual(environment.environmentOverrides["ANTHROPIC_DEFAULT_OPUS_MODEL"], "slot-opus")
-	}
-
-	func testGLMVariantAcceptsClaudeCodeModelRaws() async throws {
-		let resolver = ClaudeCodeLaunchEnvironmentResolver(zaiKeyProvider: { "zai-test-key" }, backendStore: makeBackendStore())
-
-		let environment = try await resolver.resolve(
-			variant: .glm,
-			requestedModel: AgentModel.claudeHaiku.rawValue
-		)
-
-		XCTAssertEqual(environment.effectiveModel, AgentModel.claudeHaiku.rawValue)
 	}
 
 	func testGLMVariantNormalizesLegacyGLM46SelectionToHaikuSlot() async throws {

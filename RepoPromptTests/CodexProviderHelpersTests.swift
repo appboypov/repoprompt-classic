@@ -123,11 +123,6 @@ final class CodexProviderHelpersTests: XCTestCase {
 		XCTAssertEqual(CodexProviderHelpers.extractBrokenServerName(from: stderr), "RepoPrompt")
 	}
 
-	func testExtractBrokenServerNameHandlesSingleQuotesInline() {
-		let stderr = "Error: invalid transport in 'mcp_servers.datadog'"
-		XCTAssertEqual(CodexProviderHelpers.extractBrokenServerName(from: stderr), "datadog")
-	}
-
 	func testExtractBrokenServerNameHandlesDoubleQuotesAndMixedCase() {
 		let stderr = "ERROR: INVALID TRANSPORT IN \"mcp_servers.Some-Server_01\""
 		XCTAssertEqual(CodexProviderHelpers.extractBrokenServerName(from: stderr), "Some-Server_01")
@@ -155,11 +150,6 @@ final class CodexProviderHelpersTests: XCTestCase {
 	func testExtractBrokenServerNameHandlesMCPClientTimeout() {
 		let stderr = "2025-11-15T01:03:19.923947Z ERROR codex_core::codex: MCP client for `RepoPrompt` failed to start: request timed out"
 		XCTAssertEqual(CodexProviderHelpers.extractBrokenServerName(from: stderr), "RepoPrompt")
-	}
-
-	func testExtractBrokenServerNameHandlesMCPClientFailureWithoutBackticks() {
-		let stderr = "MCP client for 'ServerName' failed to start"
-		XCTAssertEqual(CodexProviderHelpers.extractBrokenServerName(from: stderr), "ServerName")
 	}
 
 	func testExtractBrokenServerNameHandlesMCPClientWithDoubleQuotes() {

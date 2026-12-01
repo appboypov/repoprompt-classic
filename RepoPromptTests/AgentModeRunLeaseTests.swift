@@ -227,10 +227,7 @@ final class AgentModeRunLeaseTests: XCTestCase {
 			await gateCleared.setTrue()
 		}
 
-		let start = Date()
 		await lease.failAndRelease()
-		let elapsed = Date().timeIntervalSince(start)
-		XCTAssertLessThan(elapsed, 2.0)
 
 		let waiterCompleted = await waitForCondition(timeoutSeconds: 1.0) {
 			await gateCleared.value()

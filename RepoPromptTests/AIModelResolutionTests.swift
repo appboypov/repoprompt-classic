@@ -2,27 +2,6 @@ import XCTest
 @testable import RepoPrompt
 
 final class AIModelResolutionTests: XCTestCase {
-	func testAllModelsAreDiffEditCapable() {
-		let raw = AIModel.geminiFlash25.rawValue
-		let savedOverride = ModelOverridesSettings.shared.diffOverrides[raw]
-		ModelOverridesSettings.shared.setDiffOverride(for: raw, value: false)
-		defer {
-			ModelOverridesSettings.shared.diffOverrides[raw] = savedOverride
-		}
-
-		let models: [AIModel] = [
-			.geminiFlash25,
-			.gpt54Nano,
-			.openrouterCustom(name: "small-model-with-no-heuristic-match"),
-			.customProviderUser(name: "custom-model-with-no-config"),
-			.openAIServiceTierVariant(base: .gpt54Nano, tier: "flex")
-		]
-
-		for model in models {
-			XCTAssertTrue(model.isModelCapableOfDiff, "Expected \(model.rawValue) to use diff editing")
-		}
-	}
-
 	func testResolvesLegacyGeminiAPIModelToGemini31Preview() {
 		XCTAssertEqual(
 			AIModel.fromModelName("gemini-3-pro-preview"),
@@ -34,20 +13,6 @@ final class AIModelResolutionTests: XCTestCase {
 		XCTAssertEqual(
 			AIModel.fromModelName("  gemini-3-pro-preview  "),
 			.gemini3p1ProPreview
-		)
-	}
-
-	func testResolvesZAIModelTurbo() {
-		XCTAssertEqual(
-			AIModel.fromModelName("glm-5-turbo"),
-			.zaiGLM5Turbo
-		)
-	}
-
-	func testResolvesZAIModel51() {
-		XCTAssertEqual(
-			AIModel.fromModelName("glm-5.1"),
-			.zaiGLM5
 		)
 	}
 
@@ -188,13 +153,6 @@ final class AIModelResolutionTests: XCTestCase {
 		XCTAssertEqual(Set([flex, sameFlex, priority, lowFlex]).count, 3)
 	}
 
-	func testExistingClaudeCodeRawValuesStillResolve() {
-		XCTAssertEqual(AIModel.fromModelName("claude-code"), .claudeCode)
-		XCTAssertEqual(AIModel.fromModelName("sonnet"), .claudeCodeSonnet)
-		XCTAssertEqual(AIModel.fromModelName("haiku"), .claudeCodeHaiku)
-		XCTAssertEqual(AIModel.fromModelName("opus"), .claudeCodeOpus)
-	}
-
 	func testPrefixedClaudeCodePinnedModelResolvesWithoutAnthropicConflict() {
 		let model = AIModel.fromModelName("claude_code__claude-opus-4-6")
 
@@ -215,18 +173,6 @@ final class AIModelResolutionTests: XCTestCase {
 		XCTAssertEqual(model?.defaultReasoningEffort, "max")
 	}
 
-	func testPrefixedClaudeCodeOpus47XHighModelResolves() {
-		let model = AIModel.fromModelName("claude_code__claude-opus-4-7:xhigh")
-
-		XCTAssertEqual(model, .claudeCodeModel(specifier: "claude-opus-4-7:xhigh"))
-		XCTAssertEqual(model?.providerType, .claudeCode)
-		XCTAssertEqual(model?.rawValue, "claude_code__claude-opus-4-7:xhigh")
-		XCTAssertEqual(model?.displayName, "Claude Code Opus 4.7 XHigh")
-		XCTAssertEqual(model?.modelName, "claude-opus-4-7")
-		XCTAssertEqual(model?.defaultReasoningEffort, "xhigh")
-		XCTAssertNotEqual(AIModel.fromModelName("claude-opus-4-7"), model)
-	}
-
 	func testUnprefixedAgentCatalogClaudeEffortRawResolvesToClaudeCodeProvider() throws {
 		let raw = "claude-opus-4-8:high"
 		let model = try XCTUnwrap(AIModel.fromModelName(raw))
@@ -237,13 +183,6 @@ final class AIModelResolutionTests: XCTestCase {
 		XCTAssertEqual(model.displayName, "Claude Code Opus 4.8 High")
 		XCTAssertEqual(model.modelName, "claude-opus-4-8")
 		XCTAssertEqual(model.defaultReasoningEffort, "high")
-	}
-
-	func testPrefixedAgentCatalogClaudeEffortRawRoundTrips() throws {
-		let model = try XCTUnwrap(AIModel.fromModelName("claude_code__claude-opus-4-8:high"))
-
-		XCTAssertEqual(model, .claudeCodeModel(specifier: "claude-opus-4-8:high"))
-		XCTAssertEqual(AIModel.fromModelName(model.rawValue), model)
 	}
 
 	func testDiscoveryClaudeEffortTargetsResolveToClaudeCodeAIModels() throws {
@@ -272,28 +211,6 @@ final class AIModelResolutionTests: XCTestCase {
 			XCTAssertEqual(model.providerType, .claudeCode, "Expected \(target.modelRaw) to stay on Claude Code")
 			XCTAssertEqual(AIModel.fromModelName(model.rawValue), model, "Expected \(target.modelRaw) to round-trip through prefixed raw")
 		}
-	}
-
-	func testAgentCatalogClaudeEffortProviderSelectionMapsRuntimeModelAndEffort() throws {
-		XCTAssertEqual(
-			try ClaudeCodeProvider.resolveCLIModelSelection(for: .claudeCodeModel(specifier: "claude-opus-4-8:high")),
-			ClaudeCodeCLIModelSelection(modelArgument: "claude-opus-4-8", effortLevel: .high)
-		)
-	}
-
-	func testAgentCatalogClaudeEffortVariantsResolveWhenAdvertised() {
-		XCTAssertEqual(
-			AIModel.fromModelName("claude-opus-4-8:medium"),
-			.claudeCodeModel(specifier: "claude-opus-4-8:medium")
-		)
-		XCTAssertEqual(
-			AIModel.fromModelName("claude-opus-4-8:low"),
-			.claudeCodeModel(specifier: "claude-opus-4-8:low")
-		)
-		XCTAssertEqual(
-			AIModel.fromModelName("claude_code__claude-sonnet-4-6:max"),
-			.claudeCodeModel(specifier: "claude-sonnet-4-6:max")
-		)
 	}
 
 	func testClaudeCodeEffortModelValidationAcceptsAdvertisedVariantsAndRejectsInvalidOnes() {

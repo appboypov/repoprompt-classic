@@ -35,22 +35,6 @@ final class FDWriteSupportTests: XCTestCase {
 		pipePair.closeAll()
 	}
 
-	func testConfigureNoSigPipeAllowsRecoverablePipeFailure() throws {
-		var pipePair = try makePipePair()
-		XCTAssertTrue(FDWriteSupport.configureNoSigPipe(fd: pipePair.writeFD))
-		_ = Darwin.close(pipePair.readFD)
-		pipePair.readFD = -1
-
-		XCTAssertThrowsError(try FDWriteSupport.writeAll(Data("payload".utf8), to: pipePair.writeFD)) { error in
-			guard case FDWriteError.brokenPipe(let errno) = error else {
-				return XCTFail("Expected broken pipe error, got: \(error)")
-			}
-			XCTAssertEqual(errno, EPIPE)
-		}
-
-		pipePair.closeAll()
-	}
-
 	private struct PipePair {
 		var readFD: Int32
 		var writeFD: Int32

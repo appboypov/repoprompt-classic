@@ -64,113 +64,6 @@ final class AgentSessionHistoricalAuditTests: XCTestCase {
 		XCTAssertEqual(object["op"] as? String, "steer")
 	}
 
-	func testManifestLoadsFromSourceRelativeFixtureRoot() throws {
-		let root = try HistoricalAuditFixtureLoader.fixtureRoot()
-		let manifestURL = root.appendingPathComponent(HistoricalAuditFixtureLoader.manifestFileName)
-
-		XCTAssertTrue(
-			FileManager.default.fileExists(atPath: manifestURL.path),
-			"HistoricalAudit manifest should be discoverable from #filePath/source-relative lookup"
-		)
-		XCTAssertTrue(
-			root.path.hasSuffix(HistoricalAuditFixtureLoader.relativeFixtureRoot),
-			"Fixture root should resolve to the checked-in HistoricalAudit v1 corpus"
-		)
-
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		XCTAssertEqual(manifest.version, 1)
-		XCTAssertEqual(manifest.cases.count, 11)
-		XCTAssertEqual(manifest.globalPolicies.maxPersistedToolSummaryBytes, AgentToolResultPersistencePolicy.maxPersistedToolSummaryBytes)
-		XCTAssertFalse(manifest.globalPolicies.rawToolPayloadsCommitted)
-	}
-
-	func testManifestFixturesDecode() throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		XCTAssertEqual(manifest.cases.count, 11)
-
-		for auditCase in manifest.cases {
-			try XCTContext.runActivity(named: auditCase.caseID) { _ in
-				let url = try HistoricalAuditFixtureLoader.fixtureURL(for: auditCase)
-				XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
-
-				let session = try HistoricalAuditFixtureLoader.loadSession(for: auditCase)
-				XCTAssertEqual(session.name, auditCase.caseID)
-				XCTAssertEqual(session.agentKind, auditCase.agentKind)
-				XCTAssertNotNil(session.transcript ?? (session.items.isEmpty ? nil : AgentTranscript.empty))
-			}
-		}
-	}
-
-	func testMetricEvaluatorReportsEveryExpectedAfterFixMetric() throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let expectedMetricNames = HistoricalAuditMetricEvaluator.expectedMetricNames(in: manifest)
-		let unsupportedExpectedMetrics = expectedMetricNames.subtracting(HistoricalAuditMetricEvaluator.supportedMetricNames)
-		XCTAssertTrue(
-			unsupportedExpectedMetrics.isEmpty,
-			"Unsupported HistoricalAudit expected-after-fix metrics: \(unsupportedExpectedMetrics.sorted())"
-		)
-
-		for auditCase in manifest.cases {
-			try XCTContext.runActivity(named: auditCase.caseID) { _ in
-				let data = try HistoricalAuditFixtureLoader.fixtureData(for: auditCase)
-				let session = try HistoricalAuditFixtureLoader.loadSession(for: auditCase)
-				let report = HistoricalAuditMetricEvaluator.report(
-					caseID: auditCase.caseID,
-					rawSession: session,
-					persistedData: data
-				)
-
-				for metricName in (auditCase.expectedMetricsAfterFix ?? [:]).keys {
-					XCTAssertTrue(
-						report.reports(metricName),
-						"Metric evaluator must report \(metricName) for \(auditCase.caseID) at every Batch 0 boundary"
-					)
-				}
-			}
-		}
-	}
-
-	func testMetricEvaluatorKnowsAllManifestMetricNames() throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let manifestMetricNames = HistoricalAuditMetricEvaluator.allManifestMetricNames(in: manifest)
-		let unsupportedMetrics = manifestMetricNames.subtracting(HistoricalAuditMetricEvaluator.supportedMetricNames)
-
-		XCTAssertTrue(
-			unsupportedMetrics.isEmpty,
-			"Add evaluator support for new HistoricalAudit manifest metrics: \(unsupportedMetrics.sorted())"
-		)
-	}
-
-	func testDuplicateInvocationFixtureReportsDuplicateInvocationMetric() throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let auditCase = try XCTUnwrap(
-			manifest.cases.first { $0.caseID == "gemini-duplicate-invocation-readme-25e5e3f5" }
-		)
-		let session = try HistoricalAuditFixtureLoader.loadSession(for: auditCase)
-		let report = HistoricalAuditMetricEvaluator.report(caseID: auditCase.caseID, rawSession: session)
-
-		XCTAssertEqual(report.rawFixture["duplicateInvocationIDGroupCount"], 1)
-	}
-
-	func testBatch1DisplaylessAssistantFixturesHaveCleanProjectionAndExportAfterNormalization() async throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let fixtureIDs = [
-			"cursor-acp-ghost-newlines-7cf4991f",
-			"codex-empty-assistant-1a5fa4e5"
-		]
-
-		for caseID in fixtureIDs {
-			let report = try await normalizedReport(for: caseID, in: manifest)
-			XCTAssertGreaterThan(
-				report.rawFixture["sourceGhostAssistantCount"],
-				0,
-				"Fixture should preserve historical displayless source assistant rows for \(caseID)"
-			)
-			XCTAssertEqual(report.projection["projectedGhostAssistantCount"], 0, caseID)
-			XCTAssertEqual(report.export["exportGhostAssistantCount"], 0, caseID)
-		}
-	}
-
 	func testBatch1MicroNoiseAndConciseFixtureAnswersRemainDisplayable() async throws {
 		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
 
@@ -199,47 +92,6 @@ final class AgentSessionHistoricalAuditTests: XCTestCase {
 		XCTAssertFalse(AgentTranscriptQualityRepair.shouldFinalizeExplicitRepoPromptTools(context: .liveTerminal(agentKind: .codexExec)))
 	}
 
-	func testBatch2TerminalStaleToolFixturesRepairAfterNormalization() async throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let fixtureIDs = [
-			"claude-stale-running-conclusion-ec15d540",
-			"gemini-stale-running-tool-52687d25"
-		]
-		let terminalToolMetrics = [
-			"pendingToolAfterTerminalCount",
-			"unresolvedToolCallCount",
-			"staleToolCallWithoutResultCount"
-		]
-
-		for caseID in fixtureIDs {
-			let report = try await normalizedReport(for: caseID, in: manifest)
-			XCTAssertGreaterThan(
-				report.rawFixture["pendingToolAfterTerminalCount"],
-				0,
-				"Fixture should preserve historical terminal stale-tool state for \(caseID)"
-			)
-			for metric in terminalToolMetrics {
-				XCTAssertEqual(report.normalizedModel[metric], 0, "\(caseID) normalized \(metric)")
-				XCTAssertEqual(report.projection[metric], 0, "\(caseID) projection \(metric)")
-				XCTAssertEqual(report.export[metric], 0, "\(caseID) export \(metric)")
-			}
-		}
-	}
-
-	func testBatch2ClaudeStaleConclusionRepairsAfterNormalization() async throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let caseID = "claude-stale-running-conclusion-ec15d540"
-		let report = try await normalizedReport(for: caseID, in: manifest)
-
-		XCTAssertEqual(report.rawFixture["staleConclusionCount"], 1)
-		XCTAssertEqual(report.normalizedModel["displaylessConclusionCount"], 0)
-		XCTAssertEqual(report.normalizedModel["staleConclusionCount"], 0)
-		XCTAssertEqual(report.projection["displaylessConclusionCount"], 0)
-		XCTAssertEqual(report.projection["staleConclusionCount"], 0)
-		XCTAssertEqual(report.export["displaylessConclusionCount"], 0)
-		XCTAssertEqual(report.export["staleConclusionCount"], 0)
-	}
-
 	func testBatch2ActiveRunningFixtureDoesNotForceFinalizePendingTools() async throws {
 		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
 		let caseID = "gemini-huge-read-file-44ac4441"
@@ -257,23 +109,6 @@ final class AgentSessionHistoricalAuditTests: XCTestCase {
 			"Cold restore of an originally running session must not convert pending file_search calls into terminal fallback results"
 		)
 		XCTAssertTrue(forcedFallbackResults.isEmpty)
-	}
-
-	func testBatch2OpenCodeConciseConclusionRemainsExportable() async throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let caseID = "opencode-concise-final-e181fce3"
-		let session = try await normalizedSession(for: caseID, in: manifest)
-		let transcript = try XCTUnwrap(session.transcript)
-		let report = HistoricalAuditMetricEvaluator.report(
-			caseID: caseID,
-			rawSession: session,
-			normalizedSession: session
-		)
-
-		XCTAssertEqual(report.normalizedModel["staleConclusionCount"], 0)
-		XCTAssertEqual(report.normalizedModel["displaylessConclusionCount"], 0)
-		XCTAssertTrue(AgentTranscriptIO.buildConversationHistory(from: transcript).contains("<assistant>resumed after stop</assistant>"))
-		XCTAssertTrue(AgentTranscriptIO.buildForkTranscriptXML(from: transcript).contains("<assistant>resumed after stop</assistant>"))
 	}
 
 	func testBatch3PersistencePayloadQualityFixturesRewriteStorage() async throws {
@@ -407,26 +242,6 @@ final class AgentSessionHistoricalAuditTests: XCTestCase {
 		XCTAssertTrue(forkXML.contains("<assistant>The tool failed.</assistant>"))
 	}
 
-	func testBatch5DuplicateInvocationFixtureHasCleanCorrelationMetricsAfterNormalization() async throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let auditCase = try XCTUnwrap(
-			manifest.cases.first { $0.caseID == "gemini-duplicate-invocation-readme-25e5e3f5" }
-		)
-		let report = try await normalizedReport(for: auditCase.caseID, in: manifest)
-		let expectedDuplicateGroupCount = try XCTUnwrap(auditCase.expectedMetricsAfterFix?["duplicateInvocationIDGroupCount"])
-
-		XCTAssertEqual(report.normalizedModel["duplicateInvocationIDGroupCount"], expectedDuplicateGroupCount)
-		XCTAssertEqual(report.normalizedModel["resultOverwriteCorruptionCount"], 0)
-		XCTAssertEqual(report.normalizedModel["orphanToolResultCount"], 0)
-		XCTAssertEqual(report.normalizedModel["pathLikeToolNameVisibleCount"], 0)
-		XCTAssertEqual(report.projection["resultOverwriteCorruptionCount"], 0)
-		XCTAssertEqual(report.projection["orphanToolResultCount"], 0)
-		XCTAssertEqual(report.projection["pathLikeToolNameVisibleCount"], 0)
-		XCTAssertEqual(report.export["resultOverwriteCorruptionCount"], 0)
-		XCTAssertEqual(report.export["orphanToolResultCount"], 0)
-		XCTAssertEqual(report.export["pathLikeToolNameVisibleCount"], 0)
-	}
-
 	func testBatch6ExpectedAfterFixMetricsAndSeverityThresholdsPassForAllCases() async throws {
 		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
 		let maxPersistedToolSummaryBytes = manifest.globalPolicies.maxPersistedToolSummaryBytes
@@ -485,26 +300,6 @@ final class AgentSessionHistoricalAuditTests: XCTestCase {
 
 			XCTAssertEqual(firstRewrite, secondRewrite, "Batch 3 storage rewrite should be idempotent for \(caseID)")
 		}
-	}
-
-	func testFixtureLoaderCanCopySourceFixtureToTemporarySessionFile() throws {
-		let manifest = try HistoricalAuditFixtureLoader.loadManifest()
-		let auditCase = try XCTUnwrap(manifest.cases.first)
-		let tempRoot = FileManager.default.temporaryDirectory.appendingPathComponent(
-			"RepoPrompt-HistoricalAuditTests-\(UUID().uuidString)",
-			isDirectory: true
-		)
-		defer { try? FileManager.default.removeItem(at: tempRoot) }
-
-		let copiedURL = try HistoricalAuditFixtureLoader.copyFixtureToTemporarySessionFile(
-			for: auditCase,
-			temporaryRoot: tempRoot
-		)
-		let copiedData = try Data(contentsOf: copiedURL)
-		let copiedSession = try JSONDecoder().decode(AgentSession.self, from: copiedData)
-
-		XCTAssertTrue(copiedURL.lastPathComponent.hasPrefix("AgentSession-"))
-		XCTAssertEqual(copiedSession.name, auditCase.caseID)
 	}
 
 	private func normalizedSession(

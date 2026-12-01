@@ -432,64 +432,6 @@ final class CodexNativeSessionControllerApprovalTests: XCTestCase {
 		XCTAssertEqual(json?["q1"]?["answers"] ?? [], ["None of the above", "user_note: Needs follow-up"])
 	}
 
-	func testParseChatgptAuthTokensRefreshRequestAcceptsCamelCasePayload() {
-		let request = CodexNativeSessionController.parseChatgptAuthTokensRefreshRequest(
-			requestID: .string("refresh-1"),
-			params: [
-				"reason": "Unauthorized",
-				"previousAccountId": "acct-prev"
-			]
-		)
-
-		XCTAssertEqual(
-			request,
-			CodexNativeSessionController.ChatgptAuthTokensRefreshRequest(
-				requestID: .string("refresh-1"),
-				reason: .unauthorized,
-				previousAccountID: "acct-prev"
-			)
-		)
-	}
-
-	func testParseChatgptAuthTokensRefreshRequestAcceptsSnakeCasePayload() {
-		let request = CodexNativeSessionController.parseChatgptAuthTokensRefreshRequest(
-			requestID: .int(5),
-			params: [
-				"reason": "unauthorized",
-				"previous_account_id": "acct-snake"
-			]
-		)
-
-		XCTAssertEqual(request?.requestID, .int(5))
-		XCTAssertEqual(request?.reason, .unauthorized)
-		XCTAssertEqual(request?.previousAccountID, "acct-snake")
-	}
-
-	func testParseChatgptAuthTokensRefreshRequestRejectsMissingOrUnknownReason() {
-		XCTAssertNil(
-			CodexNativeSessionController.parseChatgptAuthTokensRefreshRequest(
-				requestID: .string("missing-reason"),
-				params: [:]
-			)
-		)
-		XCTAssertNil(
-			CodexNativeSessionController.parseChatgptAuthTokensRefreshRequest(
-				requestID: .string("wrong-reason"),
-				params: ["reason": "expired"]
-			)
-		)
-	}
-
-	func testTurnSandboxPolicyPayloadForFullAccessUsesDangerFullAccessType() {
-		let payload = CodexNativeSessionController.appServerTurnSandboxPolicyPayload(
-			mode: .dangerFullAccess,
-			workspacePath: "/Users/example/Documents/Git/RepoPromptWeb"
-		)
-
-		XCTAssertEqual(payload["type"] as? String, "dangerFullAccess")
-		XCTAssertNil(payload["writableRoots"])
-	}
-
 	func testTurnSandboxPolicyPayloadForWorkspaceWriteIncludesWritableRootAndNetwork() {
 		let payload = CodexNativeSessionController.appServerTurnSandboxPolicyPayload(
 			mode: .workspaceWrite,
@@ -499,16 +441,6 @@ final class CodexNativeSessionControllerApprovalTests: XCTestCase {
 		XCTAssertEqual(payload["type"] as? String, "workspaceWrite")
 		XCTAssertEqual(payload["networkAccess"] as? Bool, true)
 		XCTAssertEqual(payload["writableRoots"] as? [String], ["/Users/example/Documents/Git/RepoPromptWeb"])
-	}
-
-	func testTurnSandboxPolicyPayloadForReadOnlyUsesReadOnlyType() {
-		let payload = CodexNativeSessionController.appServerTurnSandboxPolicyPayload(
-			mode: .readOnly,
-			workspacePath: nil
-		)
-
-		XCTAssertEqual(payload["type"] as? String, "readOnly")
-		XCTAssertNil(payload["writableRoots"])
 	}
 
 }

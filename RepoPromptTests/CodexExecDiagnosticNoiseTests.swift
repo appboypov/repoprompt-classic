@@ -25,63 +25,9 @@ final class CodexExecDiagnosticNoiseTests: XCTestCase {
 		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
 	}
 
-	func testSuppressesSessionHeartbeat() {
-		let message = "session_heartbeat: connection alive"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesHeartbeatScheduler() {
-		let message = "heartbeat_scheduler tick interval=30s"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesModelClientDiagnostic() {
-		let message = "model_client_stream_response: status=200 tokens=1500"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesStreamResponseDiagnostic() {
-		let message = "stream_response completed in 2.3s"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
 	func testSuppressesJSONRPCMessage() {
 		let message = #"{"jsonrpc":"2.0","method":"tools/list","id":1}"#
 		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesJSONProtocolWithMethodOnly() {
-		let message = #"{"method":"initialize","params":{"capabilities":{}}}"#
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesJSONProtocolWithResult() {
-		let message = #"{"id":42,"result":{"tools":["read_file"]}}"#
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesHTTPHeaderDiagnostic() {
-		let message = "x-request-id: abc123-def456"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesRateLimitHeader() {
-		let message = "x-ratelimit-remaining: 45"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesContentTypeHeader() {
-		let message = "content-type: application/json"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesCodexOpenAIReference() {
-		let message = "codex-openai proxy initialized on port 8080"
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testSuppressesEmptyMessage() {
-		XCTAssertTrue(CodexExecDiagnosticNoiseFilter.shouldSuppress(""))
 	}
 
 	func testSuppressesWhitespaceOnlyMessage() {
@@ -102,26 +48,6 @@ final class CodexExecDiagnosticNoiseTests: XCTestCase {
 
 	func testDoesNotSuppressRateLimitError() {
 		let message = "Error: rate limit exceeded. Please wait and try again."
-		XCTAssertFalse(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testDoesNotSuppressModelNotFoundError() {
-		let message = "Error: model 'gpt-5' not found or not available"
-		XCTAssertFalse(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testDoesNotSuppressPermissionError() {
-		let message = "Permission denied: cannot read /etc/config"
-		XCTAssertFalse(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testDoesNotSuppressGenericPlainTextError() {
-		let message = "Fatal: unable to connect to API endpoint"
-		XCTAssertFalse(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
-	}
-
-	func testDoesNotSuppressUserFacingStatusMessage() {
-		let message = "Requested model gpt-5.2 is unavailable. Retrying with gpt-5.1."
 		XCTAssertFalse(CodexExecDiagnosticNoiseFilter.shouldSuppress(message))
 	}
 

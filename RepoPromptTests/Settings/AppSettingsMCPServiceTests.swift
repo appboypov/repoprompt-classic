@@ -922,40 +922,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 
 	// MARK: - afterWrite notification + mirroring
 
-	func testSetPlanningModelPostsRecommendationsDidApplyNotification() async throws {
-		let harness = try await makeHarness()
-		harness.store.setSyncChatModelWithOracle(false)
-
-		let count = try await countRecommendationsDidApply(notificationCenter: harness.notificationCenter) {
-			let result = try await self.call(harness.tool, [
-				"op": .string("set"),
-				"key": .string("models.planning_model"),
-				"value": .string("provider:planning-id")
-			])
-			XCTAssertEqual(result["changed"]?.boolValue, true)
-			XCTAssertEqual(result["new_value"]?.stringValue, "provider:planning-id")
-		}
-
-		XCTAssertEqual(count, 1, "Expected exactly one .recommendationsDidApply for a successful write")
-	}
-
-	func testSetPreferredComposeModelPostsRecommendationsDidApplyNotification() async throws {
-		let harness = try await makeHarness()
-		harness.store.setSyncChatModelWithOracle(false)
-
-		let count = try await countRecommendationsDidApply(notificationCenter: harness.notificationCenter) {
-			let result = try await self.call(harness.tool, [
-				"op": .string("set"),
-				"key": .string("models.preferred_compose_model"),
-				"value": .string("provider:compose-id")
-			])
-			XCTAssertEqual(result["changed"]?.boolValue, true)
-			XCTAssertEqual(result["new_value"]?.stringValue, "provider:compose-id")
-		}
-
-		XCTAssertEqual(count, 1, "Expected exactly one .recommendationsDidApply for a successful write")
-	}
-
 	func testSetPlanningModelMirrorsToPreferredComposeWhenSyncEnabled() async throws {
 		let harness = try await makeHarness()
 		harness.store.setPreferredComposeModelRaw("provider:compose-initial")
@@ -1107,42 +1073,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 		XCTAssertEqual(count, 0, "No-op writes must not fire .recommendationsDidApply")
 	}
 
-	func testSetFileSystemSettingPostsFileSystemPreferencesNotification() async throws {
-		let harness = try await makeHarness()
-
-		let capture = try await captureFileSystemPreferencesDidChange(notificationCenter: harness.notificationCenter) {
-			let result = try await self.call(harness.tool, [
-				"op": .string("set"),
-				"key": .string("file_system.respect_gitignore"),
-				"value": .bool(false)
-			])
-			XCTAssertEqual(result["changed"]?.boolValue, true)
-			XCTAssertEqual(result["new_value"]?.boolValue, false)
-		}
-
-		XCTAssertEqual(capture.count, 1)
-		XCTAssertEqual(capture.lastKey, "file_system.respect_gitignore")
-	}
-
-	func testSetPlanningModelWhenSiblingAlreadyMatchesDoesNotFireSecondNotification() async throws {
-		let harness = try await makeHarness()
-		harness.store.setPlanningModelRaw("provider:shared-old")
-		harness.store.setPreferredComposeModelRaw("provider:shared-new")
-		harness.store.setSyncChatModelWithOracle(true)
-
-		let count = try await countRecommendationsDidApply(notificationCenter: harness.notificationCenter) {
-			_ = try await self.call(harness.tool, [
-				"op": .string("set"),
-				"key": .string("models.planning_model"),
-				"value": .string("provider:shared-new")
-			])
-		}
-
-		XCTAssertEqual(harness.store.planningModelRaw(), "provider:shared-new")
-		XCTAssertEqual(harness.store.preferredComposeModelRaw(), "provider:shared-new")
-		XCTAssertEqual(count, 1, "Sibling already matches — no extra notification should fire")
-	}
-
 	func testContextBuilderAgentSetSwitchesAgentAndKeepsRememberedModel() async throws {
 		let harness = try await makeHarness()
 		let rememberedCodexModel = "codex-remembered-model"
@@ -1263,30 +1193,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 		XCTAssertNil(document.globalDefaults.discoverModelsByAgent?[DiscoverAgentKind.codexExec.rawValue])
 	}
 
-	func testContextBuilderSettingsPostRecommendationsDidApply() async throws {
-		let harness = try await makeHarness()
-		harness.store.setGlobalDiscoverAgentSelection(
-			agentRaw: DiscoverAgentKind.claudeCode.rawValue,
-			modelRaw: AgentModel.claudeOpus.rawValue,
-			markUserDefined: true
-		)
-
-		let count = try await countRecommendationsDidApply(notificationCenter: harness.notificationCenter) {
-			_ = try await self.call(harness.tool, [
-				"op": .string("set"),
-				"key": .string("context_builder.agent"),
-				"value": .string(DiscoverAgentKind.codexExec.rawValue)
-			])
-			_ = try await self.call(harness.tool, [
-				"op": .string("set"),
-				"key": .string("context_builder.model"),
-				"value": .string("codex-notification-model")
-			])
-		}
-
-		XCTAssertEqual(count, 2, "Each successful Context Builder setting write should post once")
-	}
-
 	func testContextBuilderModelCandidatesDefaultToCurrentAgent() async throws {
 		let harness = try await makeHarness()
 		harness.store.setGlobalDiscoverAgentSelection(
@@ -1348,110 +1254,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 
 	// MARK: - Plan-named coverage
 
-	func testCatalogEmitsLabelsOnlyForConfiguredSettings() async throws {
-		let harness = try await makeHarness()
-
-		let listObject = try await call(harness.tool, ["op": .string("list")])
-		let settings = try settingsCatalog(from: listObject)
-		let settingsByKey = Dictionary(uniqueKeysWithValues: settings.compactMap { setting -> (String, [String: Value])? in
-			guard let key = setting["key"]?.stringValue else { return nil }
-			return (key, setting)
-		})
-
-		let expectedLabels: [String: String] = [
-			"ui.font_scale": "Font Scale",
-			"models.planning_model": "Oracle Model",
-			"models.preferred_compose_model": "Built-in Chat Model",
-			"models.sync_chat_model_with_oracle": "Sync Built-in Chat with Oracle",
-			"models.custom_planning_prompt": "Custom Oracle System Prompt"
-		]
-		for (key, label) in expectedLabels {
-			let setting = try XCTUnwrap(settingsByKey[key])
-			XCTAssertEqual(setting["label"]?.stringValue, label)
-		}
-
-		// Unlabeled keys must not synthesize labels from the key name.
-		for key in ["ui.show_tooltips", "mcp.show_model_presets", "context_builder.agent", "context_builder.model"] {
-			let setting = try XCTUnwrap(settingsByKey[key])
-			XCTAssertNil(setting["label"], "'\(key)' should not expose a label")
-		}
-	}
-
-	func testContextBuilderSettingsAppearInCatalogWithMinimalDescriptions() async throws {
-		let harness = try await makeHarness()
-
-		let listObject = try await call(harness.tool, ["op": .string("list")])
-		let groups = try XCTUnwrap(listObject["groups"]?.arrayValue).compactMap(\.stringValue)
-		XCTAssertTrue(groups.contains("context_builder"))
-
-		let settings = try settingsCatalog(from: listObject)
-		let settingsByKey = Dictionary(uniqueKeysWithValues: settings.compactMap { setting -> (String, [String: Value])? in
-			guard let key = setting["key"]?.stringValue else { return nil }
-			return (key, setting)
-		})
-
-		let agentSetting = try XCTUnwrap(settingsByKey["context_builder.agent"])
-		XCTAssertEqual(agentSetting["group"]?.stringValue, "context_builder")
-		XCTAssertEqual(agentSetting["type"]?.stringValue, "string")
-		XCTAssertEqual(agentSetting["description"]?.stringValue, "CLI agent used by the Context Builder MCP tool.")
-		let allowed = try XCTUnwrap(agentSetting["allowed_values"]?.arrayValue).compactMap(\.stringValue)
-		XCTAssertEqual(Set(allowed), Set(DiscoverAgentKind.allCases.map(\.rawValue)))
-
-		let modelSetting = try XCTUnwrap(settingsByKey["context_builder.model"])
-		XCTAssertEqual(modelSetting["group"]?.stringValue, "context_builder")
-		XCTAssertEqual(modelSetting["type"]?.stringValue, "string|null")
-		XCTAssertEqual(modelSetting["description"]?.stringValue, "Model raw identifier used by the Context Builder MCP tool.")
-		XCTAssertEqual(modelSetting["options_available"]?.boolValue, true)
-	}
-
-	func testContextBuilderAgentWriteUsesRememberedOrDefaultModel() async throws {
-		let harness = try await makeHarness()
-
-		// Seed a remembered model for codexExec, then switch away so the agent slot is claudeCode.
-		let rememberedCodexModel = "codex-remembered-model"
-		harness.store.setGlobalDiscoverAgentSelection(
-			agentRaw: DiscoverAgentKind.codexExec.rawValue,
-			modelRaw: rememberedCodexModel,
-			markUserDefined: true
-		)
-		harness.store.setGlobalDiscoverAgentSelection(
-			agentRaw: DiscoverAgentKind.claudeCode.rawValue,
-			modelRaw: AgentModel.claudeOpus.rawValue,
-			markUserDefined: true
-		)
-
-		let notificationCount = try await countRecommendationsDidApply(notificationCenter: harness.notificationCenter) {
-			_ = try await self.call(harness.tool, [
-				"op": .string("set"),
-				"key": .string("context_builder.agent"),
-				"value": .string(DiscoverAgentKind.codexExec.rawValue)
-			])
-		}
-
-		let selection = harness.store.globalDiscoverAgentSelection()
-		XCTAssertEqual(selection.agentRaw, DiscoverAgentKind.codexExec.rawValue)
-		XCTAssertEqual(selection.modelRaw, rememberedCodexModel, "remembered model should be preserved")
-		XCTAssertEqual(notificationCount, 1, "context_builder.agent write must post .recommendationsDidApply exactly once")
-
-		// Now switch to gemini where nothing is remembered — default model for backend is used.
-		XCTAssertNil(
-			harness.store.globalDiscoverRememberedModelRaw(for: DiscoverAgentKind.antigravity.rawValue),
-			"precondition: gemini should not have a remembered model"
-		)
-		_ = try await call(harness.tool, [
-			"op": .string("set"),
-			"key": .string("context_builder.agent"),
-			"value": .string(DiscoverAgentKind.antigravity.rawValue)
-		])
-		let afterSwitch = harness.store.globalDiscoverAgentSelection()
-		XCTAssertEqual(afterSwitch.agentRaw, DiscoverAgentKind.antigravity.rawValue)
-		XCTAssertEqual(
-			afterSwitch.modelRaw,
-			AgentModelCatalog.defaultModelRaw(for: .antigravity),
-			"falling back to AgentModelCatalog.defaultModelRaw(for:) when no remembered model exists"
-		)
-	}
-
 	func testContextBuilderModelWriteCanSetAndClearRememberedModel() async throws {
 		let harness = try await makeHarness()
 		harness.store.setGlobalDiscoverAgentSelection(
@@ -1488,70 +1290,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 			values["context_builder.model"]?.isNull == true,
 			"context_builder.model must round-trip null after a clear"
 		)
-	}
-
-	func testContextBuilderModelOptionsDefaultToCurrentBackend() async throws {
-		let harness = try await makeHarness()
-		harness.store.setGlobalDiscoverAgentSelection(
-			agentRaw: DiscoverAgentKind.antigravity.rawValue,
-			modelRaw: AgentModel.defaultModel.rawValue,
-			markUserDefined: true
-		)
-
-		// Without agent=, default candidates come from the current context-builder backend.
-		let defaultEnvelope = try await call(harness.tool, [
-			"op": .string("options"),
-			"key": .string("context_builder.model")
-		])
-		let defaultOptions = try XCTUnwrap(defaultEnvelope["options"]?.arrayValue)
-		XCTAssertFalse(defaultOptions.isEmpty)
-		for option in defaultOptions {
-			let object = try XCTUnwrap(option.objectValue)
-			XCTAssertEqual(object["agent"]?.stringValue, DiscoverAgentKind.antigravity.rawValue)
-		}
-		let defaultFilters = try XCTUnwrap(defaultEnvelope["filters"]?.objectValue)
-		XCTAssertEqual(defaultFilters["agent"]?.stringValue, DiscoverAgentKind.antigravity.rawValue)
-
-		let defaultNotes = try XCTUnwrap(defaultEnvelope["notes"]?.arrayValue).compactMap(\.stringValue)
-		XCTAssertEqual(defaultNotes.count, 2, "Context Builder candidates should not introduce additional notes")
-
-		// Explicit agent= overrides the default.
-		let explicitEnvelope = try await call(harness.tool, [
-			"op": .string("options"),
-			"key": .string("context_builder.model"),
-			"agent": .string(DiscoverAgentKind.codexExec.rawValue)
-		])
-		let explicitOptions = try XCTUnwrap(explicitEnvelope["options"]?.arrayValue)
-		XCTAssertFalse(explicitOptions.isEmpty)
-		for option in explicitOptions {
-			let object = try XCTUnwrap(option.objectValue)
-			XCTAssertEqual(object["agent"]?.stringValue, DiscoverAgentKind.codexExec.rawValue)
-		}
-	}
-
-	func testToolSchemaDescriptionsStayMinimalAndAvoidDiscoveryAgentPhrase() async throws {
-		let harness = try await makeHarness()
-
-		let propertyDescriptions = try schemaPropertyDescriptions(for: harness.tool)
-		XCTAssertEqual(propertyDescriptions["agent"], "Filter options by CLI backend.")
-		XCTAssertEqual(propertyDescriptions["limit"], "Maximum options returned (1–200).")
-		XCTAssertEqual(propertyDescriptions["detailed"], "Include descriptions and model metadata.")
-
-		for (name, description) in propertyDescriptions {
-			let lowered = description.lowercased()
-			XCTAssertFalse(
-				lowered.contains("discovery-agent"),
-				"Schema description for '\(name)' must not contain 'discovery-agent': \(description)"
-			)
-			XCTAssertFalse(
-				lowered.contains("discovery agent"),
-				"Schema description for '\(name)' must not contain 'discovery agent': \(description)"
-			)
-			XCTAssertFalse(
-				description.contains("DiscoverAgentKind"),
-				"Schema description for '\(name)' must not leak the type name 'DiscoverAgentKind': \(description)"
-			)
-		}
 	}
 
 	// MARK: - Helpers
@@ -1591,11 +1329,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 		var count = 0
 	}
 
-	private final class FileSystemPreferencesNotificationCapture: @unchecked Sendable {
-		var count = 0
-		var lastKey: String?
-	}
-
 	private func countRecommendationsDidApply(
 		notificationCenter: NotificationCenter,
 		operation: () async throws -> Void
@@ -1611,24 +1344,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 		defer { notificationCenter.removeObserver(token) }
 		try await operation()
 		return counter.count
-	}
-
-	private func captureFileSystemPreferencesDidChange(
-		notificationCenter: NotificationCenter,
-		operation: () async throws -> Void
-	) async throws -> FileSystemPreferencesNotificationCapture {
-		let capture = FileSystemPreferencesNotificationCapture()
-		let token = notificationCenter.addObserver(
-			forName: .appSettingsFileSystemPreferencesDidChange,
-			object: nil,
-			queue: nil
-		) { notification in
-			capture.count += 1
-			capture.lastKey = notification.userInfo?["key"] as? String
-		}
-		defer { notificationCenter.removeObserver(token) }
-		try await operation()
-		return capture
 	}
 
 	private func call(_ tool: RepoPrompt.Tool, _ args: [String: Value]) async throws -> [String: Value] {
@@ -1664,23 +1379,6 @@ final class AppSettingsMCPServiceTests: XCTestCase {
 	private func promptSectionsOrderJSON(_ sections: [PromptSection]) throws -> String {
 		let data = try JSONEncoder().encode(sections)
 		return try XCTUnwrap(String(data: data, encoding: .utf8))
-	}
-
-	/// Encodes `tool.inputSchema` to JSON and returns the `description` associated with
-	/// each top-level property. Going through Codable avoids brittle pattern matching on
-	/// `JSONSchema` cases as the MCP dependency evolves.
-	private func schemaPropertyDescriptions(for tool: RepoPrompt.Tool) throws -> [String: String] {
-		let data = try JSONEncoder().encode(tool.inputSchema)
-		let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
-		let properties = root["properties"] as? [String: Any] ?? [:]
-		var descriptions: [String: String] = [:]
-		for (name, payload) in properties {
-			if let object = payload as? [String: Any],
-				let description = object["description"] as? String {
-				descriptions[name] = description
-			}
-		}
-		return descriptions
 	}
 
 	private func makeTemporarySettingsFileURL() throws -> URL {

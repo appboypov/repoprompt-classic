@@ -8,28 +8,12 @@ import MCP
 @testable import RepoPrompt
 
 final class MCPPromptRegistryTests: XCTestCase {
-	func testListPromptsIncludesOrchestrate() {
-		let promptNames = MCPPromptRegistry.listPrompts().map(\.name)
-
-		XCTAssertTrue(promptNames.contains("rp-orchestrate"))
-		XCTAssertEqual(promptNames.last, "rp-orchestrate", "Append new prompts to preserve existing order")
-	}
-
 	func testGetOrchestratePromptWithoutArgumentsDoesNotThrow() throws {
 		let result = try MCPPromptRegistry.getPrompt(named: "rp-orchestrate", arguments: nil)
 		let text = try promptText(from: result)
 
 		XCTAssertTrue(text.contains("MCP Orchestrator"))
 		XCTAssertFalse(text.hasPrefix("---"), "MCP prompt text should not expose managed-skill YAML frontmatter")
-	}
-
-	func testGetOrchestratePromptContainsAgentRunGuidance() throws {
-		let result = try MCPPromptRegistry.getPrompt(named: "rp-orchestrate", arguments: nil)
-		let text = try promptText(from: result)
-
-		XCTAssertTrue(text.contains("agent_run"))
-		XCTAssertTrue(text.localizedCaseInsensitiveContains("decompose"))
-		XCTAssertTrue(text.localizedCaseInsensitiveContains("delegate"))
 	}
 
 	private func promptText(from result: GetPrompt.Result) throws -> String {

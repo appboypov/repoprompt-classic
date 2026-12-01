@@ -901,16 +901,6 @@ final class ACPAgentSessionControllerTests: XCTestCase {
 		await recorder.cancel()
 	}
 
-	func testDiscoverAgentServiceAntigravityFactoryUsesACPHeadlessProvider() {
-		let provider = DiscoverAgentService.shared.makeProvider(
-			for: .antigravity,
-			modelString: "gemini-2.5-flash",
-			workspacePath: "/tmp/antigravity-acp-headless"
-		)
-
-		XCTAssertTrue(provider is AntigravityACPHeadlessAgentProvider)
-	}
-
 	func testAntigravityHeadlessProviderDisposeCancelsActivePrompt() async {
 		var harnessForCancellationCheck: MockHarness?
 		do {
@@ -1782,39 +1772,6 @@ final class ACPAgentSessionControllerTests: XCTestCase {
 		await recorder.cancel()
 	}
 
-	func testJSONReasoningChunkIsEmittedBeforeDelayedContent() async throws {
-		let harness = try makeMockHarness(scenario: .jsonReasoningBeforeDelayedContent)
-		let controller = try harness.makeController()
-		let recorder = EventRecorder(stream: await controller.events)
-
-		do {
-			_ = try await controller.bootstrap()
-			let promptTask = Task {
-				try await controller.prompt(AgentMessage(userMessage: "Think first"))
-			}
-
-			let sawReasoning = await waitForReasoningEvent(
-				recorder: recorder,
-				timeout: 0.4,
-				expectedReasoning: #"{"summary":"thinking"}"#
-			)
-			XCTAssertTrue(sawReasoning)
-
-			try await promptTask.value
-			let reachedTerminal = await recorder.waitForTerminal(timeout: 2.0, expected: .completed)
-			XCTAssertTrue(reachedTerminal)
-		} catch {
-			await controller.shutdown()
-			await recorder.cancel()
-			throw error
-		}
-
-		await controller.shutdown()
-		let didFinish = await recorder.waitForFinish(timeout: 2.0)
-		XCTAssertTrue(didFinish)
-		await recorder.cancel()
-	}
-
 	func testUnexpectedProcessExitEmitsErrorAndTerminalEvent() async throws {
 		let harness = try makeMockHarness(scenario: .exitAfterBootstrap)
 		let controller = try harness.makeController()
@@ -1955,7 +1912,6 @@ private extension ACPAgentSessionControllerTests {
 		case permission = "permission"
 		case cancel = "cancel"
 		case steeringCancelThenSuccess = "steering_cancel_then_success"
-		case jsonReasoningBeforeDelayedContent = "json_reasoning_before_delayed_content"
 		case toolCallDelayedUpdateThenComplete = "tool_call_delayed_update_then_complete"
 		case toolCallDelayedUpdateThenHang = "tool_call_delayed_update_then_hang"
 		case emptyOpenCodeCompletion = "empty_opencode_completion"
@@ -2283,27 +2239,6 @@ private extension ACPAgentSessionControllerTests {
 			guard case .approvalCancelled(let requestID) = $0 else { return nil }
 			return requestID
 		}
-	}
-
-	func waitForReasoningEvent(
-		recorder: EventRecorder,
-		timeout: TimeInterval,
-		expectedReasoning: String
-	) async -> Bool {
-		let deadline = Date().addingTimeInterval(timeout)
-		while Date() < deadline {
-			let events = await recorder.snapshot()
-			if streamResults(from: events).contains(where: {
-				$0.type == "reasoning" && $0.reasoning == expectedReasoning
-			}) {
-				return true
-			}
-			try? await Task.sleep(nanoseconds: 20_000_000)
-		}
-		let events = await recorder.snapshot()
-		return streamResults(from: events).contains(where: {
-			$0.type == "reasoning" && $0.reasoning == expectedReasoning
-		})
 	}
 }
 

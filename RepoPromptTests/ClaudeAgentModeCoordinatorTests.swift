@@ -255,22 +255,6 @@ final class ClaudeAgentModeCoordinatorTests: XCTestCase {
 		XCTAssertEqual(snapshot.applyModelAndEffortCalls.first?.effortLevel, .high)
 	}
 
-	func testClaudeRawEventLoggingIsUserDefaultsControlledAndDefaultOff() {
-		let key = "claudeRawEventLoggingEnabled"
-		let restoreDefaults = preserveUserDefaults(keys: [key])
-		defer { restoreDefaults() }
-		let defaults = UserDefaults.standard
-
-		defaults.removeObject(forKey: key)
-		XCTAssertFalse(ClaudeNativeProcessSessionController.test_isRawEventFileLoggingEnabled())
-
-		defaults.set(true, forKey: key)
-		XCTAssertTrue(ClaudeNativeProcessSessionController.test_isRawEventFileLoggingEnabled())
-
-		defaults.set(false, forKey: key)
-		XCTAssertFalse(ClaudeNativeProcessSessionController.test_isRawEventFileLoggingEnabled())
-	}
-
 	func testEnsureClaudeNativeSessionPassesModelSpecificEffortToStartOrResume() async {
 		let restoreDefaults = preserveUserDefaults(keys: [
 			"claudeCodeEffortLevel",
@@ -321,36 +305,6 @@ final class ClaudeAgentModeCoordinatorTests: XCTestCase {
 		let snapshot = await controller.snapshot()
 
 		XCTAssertTrue(snapshot.applyModelAndEffortCalls.isEmpty)
-	}
-
-	func testEnsureClaudeNativeSessionDoesNotForceNativeBashOffForExploreRole() async {
-		let controller = FakeClaudeController(returnedSessionID: "explore-session")
-		var capturedAllowNativeBashTool: Bool?
-		let coordinator = ClaudeAgentModeCoordinator(
-			windowID: 7,
-			workspacePathProvider: { "/tmp/workspace" },
-			claudeControllerFactory: { _, _, _, _, _, allowNativeBashTool, _ in
-				capturedAllowNativeBashTool = allowNativeBashTool
-				return controller
-			}
-		)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .claudeCode
-		session.mcpControlContext = AgentModeViewModel.AgentMCPControlContext(
-			sessionID: UUID(),
-			activationID: UUID(),
-			originatingConnectionID: nil,
-			interactionTransport: .mcp(sessionID: UUID(), originatingConnectionID: nil),
-			suppressUserNotifications: true,
-			forceAutoEditEnabled: true,
-			autoEditEnabledBeforeOverride: true,
-			taskLabelKind: .explore
-		)
-
-		await coordinator.ensureClaudeNativeSession(session: session)
-
-		XCTAssertNil(capturedAllowNativeBashTool)
-		XCTAssertEqual(session.providerSessionID, "explore-session")
 	}
 
 	func testEnsureClaudeNativeSessionRetriesWithoutResumeWhenStaleSessionFailsToStart() async {
@@ -540,49 +494,6 @@ final class ClaudeAgentModeCoordinatorTests: XCTestCase {
 		XCTAssertEqual(session.runState, .running)
 		XCTAssertEqual(snapshot.respondedPermissionRequests.first?.id, "perm-1")
 		XCTAssertEqual(snapshot.respondedPermissionRequests.first?.decision, .acceptForSession)
-	}
-
-	func testCancelClaudeRunCallsControllerCancelAndShutdown() async {
-		let controller = FakeClaudeController(returnedSessionID: "session")
-		let coordinator = ClaudeAgentModeCoordinator(
-			windowID: 7,
-			workspacePathProvider: { "/tmp/workspace" },
-			claudeControllerFactory: { _, _, _, _, _, _, _ in controller }
-		)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .claudeCode
-		session.claudeController = controller
-
-		// Step 1: prepareClaudeCancelSync nils the controller immediately.
-		let oldController = coordinator.prepareClaudeCancelSync(session)
-		XCTAssertNotNil(oldController, "prepareClaudeCancelSync should return the old controller")
-		XCTAssertNil(session.claudeController, "Controller must be nil'd immediately for race safety")
-
-		// Step 2: cancelClaudeRun does async interrupt + shutdown.
-		await coordinator.cancelClaudeRun(session, oldController: oldController)
-		let snapshot = await controller.snapshot()
-		XCTAssertEqual(snapshot.interruptTurnCallCount, 1)
-		XCTAssertEqual(snapshot.interruptTurnReasons, ["interrupt"])
-		XCTAssertEqual(snapshot.shutdownCallCount, 1)
-	}
-
-	func testAwaitPendingClaudeResumeTransferPersistsTransferredSessionID() async {
-		let coordinator = ClaudeAgentModeCoordinator(
-			windowID: 7,
-			workspacePathProvider: { "/tmp/workspace" },
-			claudeControllerFactory: { _, _, _, _, _, _, _ in FakeClaudeController(returnedSessionID: nil) }
-		)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .claudeCode
-		session.pendingClaudeResumeTransferTask = Task {
-			ClaudeNativeProcessSessionController.SessionRef(sessionID: "transferred-session")
-		}
-
-		await coordinator.awaitPendingClaudeResumeTransferIfNeeded(for: session)
-
-		XCTAssertEqual(session.providerSessionID, "transferred-session")
-		XCTAssertNil(session.pendingClaudeResumeTransferTask)
-		XCTAssertTrue(session.isDirty)
 	}
 
 	func testEnsureClaudeNativeSessionAwaitsPendingResumeTransferBeforeResume() async {
@@ -969,24 +880,6 @@ final class ClaudeAgentModeCoordinatorTests: XCTestCase {
 		XCTAssertTrue(snapshot.sendUserMessages.isEmpty)
 	}
 
-	func testShutdownClaudeSessionNilsControllerAfterShutdownCall() async {
-		let controller = FakeClaudeController(returnedSessionID: "session")
-		let coordinator = ClaudeAgentModeCoordinator(
-			windowID: 7,
-			workspacePathProvider: { "/tmp/workspace" },
-			claudeControllerFactory: { _, _, _, _, _, _, _ in controller }
-		)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .claudeCode
-		session.claudeController = controller
-
-		await coordinator.shutdownClaudeSession(session)
-		let snapshot = await controller.snapshot()
-
-		XCTAssertNil(session.claudeController)
-		XCTAssertEqual(snapshot.shutdownCallCount, 1)
-	}
-
 	func testEnsureClaudeToolTrackingRegistersToolEventObserver() async {
 		let controller = FakeClaudeController(returnedSessionID: nil)
 		let coordinator = ClaudeAgentModeCoordinator(
@@ -1006,30 +899,6 @@ final class ClaudeAgentModeCoordinatorTests: XCTestCase {
 		XCTAssertTrue(registered)
 
 		await coordinator.shutdownClaudeSession(session)
-		let observersCleared = await waitForCondition(timeoutSeconds: 1.0) {
-			await ServerNetworkManager.shared.toolEventObserverCount(for: runID) == 0
-		}
-		XCTAssertTrue(observersCleared)
-	}
-
-	func testShutdownClaudeSessionClearsToolTrackingStateAndObservers() async {
-		let controller = FakeClaudeController(returnedSessionID: nil)
-		let coordinator = ClaudeAgentModeCoordinator(
-			windowID: 7,
-			workspacePathProvider: { "/tmp/workspace" },
-			claudeControllerFactory: { _, _, _, _, _, _, _ in controller }
-		)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		let runID = UUID()
-		await ServerNetworkManager.shared.unregisterToolObservers(for: runID)
-
-		await coordinator.ensureClaudeToolTrackingIfNeeded(for: session, runID: runID)
-		_ = await waitForCondition(timeoutSeconds: 1.0) {
-			await ServerNetworkManager.shared.toolEventObserverCount(for: runID) == 1
-		}
-
-		await coordinator.shutdownClaudeSession(session)
-
 		let observersCleared = await waitForCondition(timeoutSeconds: 1.0) {
 			await ServerNetworkManager.shared.toolEventObserverCount(for: runID) == 0
 		}

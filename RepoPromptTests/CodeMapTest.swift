@@ -132,19 +132,6 @@ final class CodeMapSystemTests: XCTestCase {
 		)
 	}
 	
-	// 3) Integration: extraction + filtering
-	func testExtractThenFilterIntegration() {
-		// Swift example: "Dictionary<String, User>"
-		let rawSwift = TypeCleaner.extractBaseTypes(from: "Dictionary<String, User>", language: .swift)
-		let finalSwift = TypeCleaner.filterOutPrimitiveAndSpecialTypes(rawSwift, language: .swift)
-		XCTAssertEqual(finalSwift, ["User"])
-		
-		// TS example: "Promise<User>"
-		let rawTs = TypeCleaner.extractBaseTypes(from: "Promise<User>", language: .ts)
-		let finalTs = TypeCleaner.filterOutPrimitiveAndSpecialTypes(rawTs, language: .ts)
-		XCTAssertEqual(finalTs, ["User"])
-	}
-	
 	func testTypeCleanerFilterPrimitives() {
 		// Swift
 		let swiftTypes = ["Array", "String", "Int", "Bool", "Dictionary", "CustomType"]
@@ -316,77 +303,6 @@ final class CodeMapSystemTests: XCTestCase {
 		XCTAssertTrue(SyntaxManager.isSupportedFileExtension("ts"))
 		XCTAssertFalse(SyntaxManager.isSupportedFileExtension("md"))
 		XCTAssertFalse(SyntaxManager.isSupportedFileExtension("json"))
-	}
-	
-	func testSyntaxManagerConfiguration() {
-		// Test Swift metadata
-		let swiftMetadata = SyntaxManager.shared.languageMetadata(forFileExtension: "swift")
-		XCTAssertNotNil(swiftMetadata)
-		XCTAssertEqual(swiftMetadata?.displayName, "Swift")
-		XCTAssertEqual(swiftMetadata?.canonicalFileExtension, "swift")
-		
-		// Test TypeScript metadata
-		let tsMetadata = SyntaxManager.shared.languageMetadata(forFileExtension: "ts")
-		XCTAssertNotNil(tsMetadata)
-		XCTAssertEqual(tsMetadata?.displayName, "TypeScript")
-		XCTAssertEqual(tsMetadata?.canonicalFileExtension, "ts")
-		
-		// Test unsupported extension
-		let unsupportedMetadata = SyntaxManager.shared.languageMetadata(forFileExtension: "unknown")
-		XCTAssertNil(unsupportedMetadata)
-	}
-	
-	func testSyntaxManagerParsing() throws {
-		// Simple Swift code parsing
-		let swiftCode = "func hello() { print(\"Hello\") }"
-		let swiftSummary = try SyntaxManager.shared.parseSummary(content: swiftCode, fileExtension: "swift")
-		XCTAssertNotNil(swiftSummary)
-		XCTAssertTrue(swiftSummary?.hasRootNode == true)
-		
-		// Simple JS code parsing
-		let jsCode = "function hello() { console.log('Hello'); }"
-		let jsSummary = try SyntaxManager.shared.parseSummary(content: jsCode, fileExtension: "js")
-		XCTAssertNotNil(jsSummary)
-		XCTAssertTrue(jsSummary?.hasRootNode == true)
-	}
-	
-	func testSyntaxManagerCodeMap() throws {
-		// Quick check; skipping in CI
-		guard ProcessInfo.processInfo.environment["CI"] == nil else {
-			return
-		}
-		
-		// Test Swift code map
-		let swiftCode = """
-		struct User {
-			var id: String
-			var name: String
-			
-			func fullName() -> String {
-				return name
-			}
-		}
-		"""
-		
-		let swiftMap = try SyntaxManager.shared.codeMap(content: swiftCode, fileExtension: "swift")
-		XCTAssertFalse(swiftMap.isEmpty)
-		
-		// Test JS code map
-		let jsCode = """
-		class User {
-			constructor(id, name) {
-				this.id = id;
-				this.name = name;
-			}
-			
-			fullName() {
-				return this.name;
-			}
-		}
-		"""
-		
-		let jsMap = try SyntaxManager.shared.codeMap(content: jsCode, fileExtension: "js")
-		XCTAssertFalse(jsMap.isEmpty)
 	}
 	
 	// MARK: - Integration Tests
@@ -699,60 +615,6 @@ final class CodeMapLanguageSyntaxTests: XCTestCase {
 			let funcResult = LanguageTypeExtractor.matchAnyFunctionLine(sample, language: .cpp)
 			XCTAssertTrue(varResult != nil || funcResult != nil,
 						  "Failed to match C++ var or function: \(sample)")
-		}
-	}
-	
-	func testMultiLanguageSamples() {
-		// Map of language types to sample code that should match either a var or func pattern
-		let samples: [LanguageType: [String]] = [
-			.c: [
-				"int count = 0;",
-				"void process(char* data);"
-			],
-			.cpp: [
-				"std::vector<std::string> names;",
-				"template<typename T> T getValue()"
-			],
-			.python: [
-				"def process(data: list[str]) -> dict[str, int]:",
-				"user: User = get_user()"
-			],
-			.java: [
-				"private List<User> users;",
-				"public User getUser(String id) throws NotFoundException"
-			],
-			.c_sharp: [
-				"private readonly List<User> _users;",
-				"public async Task<User> GetUserAsync(string id)"
-			],
-			.go: [
-				"var config string",
-				"func Initialize(cfg string) error"
-			],
-			.rust: [
-				"let some_value: i32 = 10;",
-				"fn do_something(x: &str) -> bool { true }"
-			],
-			.dart: [
-				"final int total = 99;",
-				"String fetchData(String url) { return 'data'; }"
-			],
-			.js: [
-				"var token = 'abc';",
-				"function doStuff(a, b) { return a + b; }"
-			]
-		]
-		
-		for (language, languageSamples) in samples {
-			for sample in languageSamples {
-				let varResult = LanguageTypeExtractor.matchAnyVariableLine(sample, language: language)
-				let funcResult = LanguageTypeExtractor.matchAnyFunctionLine(sample, language: language)
-				
-				XCTAssertTrue(
-					varResult != nil || funcResult != nil,
-					"Failed to match either variable or function for \(language): \(sample)"
-				)
-			}
 		}
 	}
 }

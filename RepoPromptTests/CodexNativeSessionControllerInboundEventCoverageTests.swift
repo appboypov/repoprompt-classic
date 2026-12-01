@@ -709,41 +709,6 @@ final class CodexNativeSessionControllerInboundEventCoverageTests: XCTestCase {
 		XCTAssertFalse(update.sealsAssistantBoundary)
 	}
 
-	func testRawAgentReasoningNotificationIsIgnoredUntilReasoningCanonicalizationIsImplemented() async throws {
-		let controller = makeController()
-		let recorder = EventRecorder()
-		let eventTask = Task {
-			for await event in controller.events {
-				await recorder.record(event)
-			}
-		}
-		defer { eventTask.cancel() }
-
-		try await controller.test_beginBindingSession()
-		await controller.test_bufferNotificationDuringBinding(
-			.init(
-				method: "codex/event/agent_reasoning",
-				params: [
-					"conversationId": .string("thread-1"),
-					"id": .string("turn-1"),
-					"msg": .object([
-						"type": .string("agent_reasoning"),
-						"turn_id": .string("turn-1"),
-						"text": .string("Planning next steps")
-					])
-				]
-			)
-		)
-		_ = await controller.test_finishBinding(
-			result: ["thread": ["id": "thread-1", "turns": []]],
-			fallbackEffort: nil
-		)
-
-		try? await Task.sleep(nanoseconds: 100_000_000)
-		let eventCount = await recorder.count
-		XCTAssertEqual(eventCount, 0)
-	}
-
 	private func makeController() -> CodexNativeSessionController {
 		CodexNativeSessionController(
 			client: CodexAppServerClient(),

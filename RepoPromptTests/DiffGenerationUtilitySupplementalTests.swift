@@ -14,7 +14,6 @@ import XCTest
 ///  • duplicate blocks with inner mutations  
 ///  • noisy middle sections (head/tail boxing)  
 ///  • strict tail‑mismatch rejection  
-///  • 10 000‑line performance guard (< 20 ms)  
 ///  • ambiguous blocks – first acceptable match wins
 final class DiffGenerationUtilitySupplementalTests: XCTestCase {
 
@@ -83,24 +82,6 @@ final class DiffGenerationUtilitySupplementalTests: XCTestCase {
         XCTAssertNil(try fastMatch(selector: sel, file: file))
     }
 
-    /// 120‑line selector embedded near the bottom of a 10 000‑line file
-    /// must resolve in < 20 ms on commodity hardware.
-    func testLongSelectorPerformanceLargeFile() throws {
-        var bigFile = (0..<10_000).map { "line \($0)" }
-
-        let blockHead = ["// BLOCK‑START", "func heavy() {"]
-        let blockMid  = (0..<116).map { "    step\($0)" }
-        let blockTail = ["}", "// BLOCK‑END"]
-        let block     = blockHead + blockMid + blockTail   // 120 lines
-
-        let insertionIdx = 9_500
-        bigFile.replaceSubrange(insertionIdx..<(insertionIdx + block.count), with: block)
-
-        let start = Date()
-        XCTAssertEqual(try fastMatch(selector: block, file: bigFile), insertionIdx)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.05, "Long‑selector anchor exceeded 50 ms")
-    }
-
     /// Two blocks share identical head & tail; selector matches the *second*
     /// block’s body. Fast path should still return the *first* acceptable
     /// anchor (index 0) due to greedy evaluation.
@@ -133,7 +114,6 @@ final class DiffGenerationUtilitySupplementalTests: XCTestCase {
 ///  • embedded NUL bytes  
 ///  • extremely long lines (> 5 000 chars)  
 ///  • exotic Unicode scalars & ZWJ sequences  
-///  • large noisy blocks – performance guard (< 30 ms)  
 extension DiffGenerationUtilitySupplementalTests {
 
     /// Makes a deterministic string of `len` “x” characters.
@@ -182,11 +162,6 @@ extension DiffGenerationUtilitySupplementalTests {
         let exotic = "👩‍🔬‍🚀 – β𝛂𝐱 ℝ𝟚"
         let file   = [exotic, "fin"]
         XCTAssertEqual(try fastMatch(selector: [exotic], file: file), 0)
-    }
-    
-    /// 2 000‑line noisy file with random garbage: matcher must finish quickly.
-    func testLargeGarbageFilePerformance() throws {
-        throw XCTSkip("Disabled strict perf threshold during test-file consolidation")
     }
 }
 

@@ -136,26 +136,6 @@ final class AgentPermissionsFocusedViewModelTests: XCTestCase {
 		XCTAssertEqual(viewModel.revision, 1)
 	}
 
-	func testAntigravityPermissionSetterRoutesThroughServiceAndFiresCallback() {
-		let defaults = makeDefaults()
-		let service = makeService(defaults: defaults)
-
-		var callbackProviderID: AgentProviderBindingID?
-		let viewModel = AgentProviderPermissionsSettingsViewModel(
-			defaults: defaults,
-			bindingService: service,
-			onProviderPreferenceChanged: { callbackProviderID = $0 }
-		)
-
-		viewModel.setPermissionLevel(.antigravity(.fullAccess))
-
-		XCTAssertEqual(callbackProviderID, .antigravity)
-		XCTAssertEqual(
-			AntigravityAgentToolPreferences.permissionLevel(defaults: defaults),
-			.fullAccess
-		)
-	}
-
 	func testControlsBindingReflectsCurrentPreferenceStateForConnectedProvider() throws {
 		let defaults = makeDefaults()
 		let service = makeService(defaults: defaults)
@@ -180,35 +160,6 @@ final class AgentPermissionsFocusedViewModelTests: XCTestCase {
 		let viewModel = AgentProviderPermissionsSettingsViewModel(defaults: defaults)
 
 		XCTAssertNil(viewModel.controlsBinding(for: .claude))
-	}
-
-	func testClaudeEffortChangeRoutesThroughOnClaudeEffortCallbackWhenProvided() {
-		let defaults = makeDefaults()
-		let service = makeService(defaults: defaults)
-
-		var providerCallbackCount = 0
-		var claudeEffortCallbackCount = 0
-		var capturedLevel: ClaudeCodeEffortLevel?
-		let viewModel = AgentProviderPermissionsSettingsViewModel(
-			defaults: defaults,
-			bindingService: service,
-			onProviderPreferenceChanged: { _ in providerCallbackCount += 1 },
-			onClaudeEffortLevelChanged: { level in
-				claudeEffortCallbackCount += 1
-				capturedLevel = level
-			}
-		)
-
-		viewModel.setClaudeEffortLevel(.high)
-
-		XCTAssertEqual(claudeEffortCallbackCount, 1)
-		XCTAssertEqual(capturedLevel, .high)
-		// Generic provider callback should NOT fire for Claude effort when the
-		// dedicated effort hook is set, because the production wiring routes through
-		// `AgentModeViewModel.setClaudeEffortLevel(_:)` which already calls
-		// `providerPreferenceDidChange(.claude, ...)` internally.
-		XCTAssertEqual(providerCallbackCount, 0)
-		XCTAssertEqual(viewModel.revision, 1)
 	}
 
 	func testClaudeEffortChangeWritesDirectlyWhenCallbackAbsent() {

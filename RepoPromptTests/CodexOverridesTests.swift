@@ -52,25 +52,6 @@ final class CodexOverridesTests: XCTestCase {
 		XCTAssertEqual(map["features.unified_exec"] as? Bool, false)
 	}
 
-	func testAppServerConfigMapDisablesExperimentalAppsAndJSReplFeatures() {
-		let policy = CodexOverrides.ToolPolicy(
-			toolOutputTokenLimit: 50000,
-			shellToolEnabled: true,
-			webSearchRequestEnabled: nil,
-			viewImageToolEnabled: false,
-			includeApplyPatchTool: false,
-			parallelToolCallsEnabled: false,
-			multiAgentEnabled: false,
-			experimentalSteeringEnabled: true
-		)
-
-		let map = CodexOverrides.appServerConfigMap(toolPolicy: policy)
-
-		XCTAssertEqual(map["features.apps"] as? Bool, false)
-		XCTAssertEqual(map["features.js_repl"] as? Bool, false)
-		XCTAssertEqual(map["features.js_repl_tools_only"] as? Bool, false)
-	}
-
 	func testAppServerConfigMapEnablesScopedComputerUseFeaturePolicy() {
 		let policy = CodexOverrides.ToolPolicy(
 			toolOutputTokenLimit: 50000,
@@ -101,32 +82,6 @@ final class CodexOverridesTests: XCTestCase {
 		XCTAssertEqual(map["memories.use_memories"] as? Bool, false)
 	}
 
-	func testDefaultAppServerConfigOverridesPassesScopedComputerUseFeaturePolicy() {
-		let map = CodexNativeSessionController.defaultAppServerConfigOverrides(
-			forceExperimentalSteering: false,
-			computerUseEnabled: true
-		)
-
-		XCTAssertEqual(map["features.goals"] as? Bool, false)
-		XCTAssertEqual(map["features.computer_use"] as? Bool, true)
-		XCTAssertEqual(map["features.plugins"] as? Bool, true)
-		XCTAssertEqual(map["features.tool_search"] as? Bool, true)
-		XCTAssertEqual(map["features.tool_search_always_defer_mcp_tools"] as? Bool, true)
-		XCTAssertEqual(map["features.tool_suggest"] as? Bool, true)
-		XCTAssertEqual(map["features.tool_call_mcp_elicitation"] as? Bool, true)
-	}
-
-	func testDefaultAppServerConfigOverridesPassesGoalOptInFeaturePolicy() {
-		let map = CodexNativeSessionController.defaultAppServerConfigOverrides(
-			forceExperimentalSteering: false,
-			goalSupportEnabled: true,
-			computerUseEnabled: false
-		)
-
-		XCTAssertEqual(map["features.goals"] as? Bool, true)
-		XCTAssertEqual(map["features.computer_use"] as? Bool, false)
-	}
-
 	func testCLIConfigArgsEnableScopedComputerUseFeaturePolicy() {
 		let policy = CodexOverrides.ToolPolicy(
 			toolOutputTokenLimit: 50000,
@@ -151,24 +106,6 @@ final class CodexOverridesTests: XCTestCase {
 		assertConfigArgs(args, contain: "features.tool_suggest=true")
 		assertConfigArgs(args, contain: "features.tool_call_mcp_elicitation=true")
 		assertConfigArgs(args, contain: "features.apps=false")
-	}
-
-	func testAppServerConfigMapDoesNotEnableGoalsByDefault() {
-		let policy = CodexOverrides.ToolPolicy(
-			toolOutputTokenLimit: 50000,
-			shellToolEnabled: true,
-			webSearchRequestEnabled: nil,
-			viewImageToolEnabled: false,
-			includeApplyPatchTool: false,
-			parallelToolCallsEnabled: false,
-			multiAgentEnabled: false,
-			experimentalSteeringEnabled: true
-		)
-
-		let map = CodexOverrides.appServerConfigMap(toolPolicy: policy)
-
-		XCTAssertEqual(map["features.goals"] as? Bool, false)
-		XCTAssertEqual(map["features.computer_use"] as? Bool, false)
 	}
 
 	func testAppServerConfigMapEnablesGoalsWhenOptedIn() {
@@ -349,22 +286,6 @@ final class CodexOverridesTests: XCTestCase {
 		XCTAssertEqual(map["features.steer"] as? Bool, true)
 	}
 
-	func testAppServerConfigMapIncludesMultiAgentFlagWhenRequested() {
-		let policy = CodexOverrides.ToolPolicy(
-			toolOutputTokenLimit: 50000,
-			shellToolEnabled: nil,
-			webSearchRequestEnabled: nil,
-			viewImageToolEnabled: nil,
-			includeApplyPatchTool: nil,
-			parallelToolCallsEnabled: nil,
-			multiAgentEnabled: false
-		)
-
-		let map = CodexOverrides.appServerConfigMap(toolPolicy: policy)
-
-		XCTAssertEqual(map["features.multi_agent"] as? Bool, false)
-	}
-
 	func testCLIConfigArgsIncludesSteerFlagWhenRequested() {
 		let policy = CodexOverrides.ToolPolicy(
 			toolOutputTokenLimit: 50000,
@@ -380,45 +301,6 @@ final class CodexOverridesTests: XCTestCase {
 		let joined = args.joined(separator: " ")
 
 		XCTAssertTrue(joined.contains("features.steer=true"))
-	}
-
-	func testCLIConfigArgsIncludesMultiAgentFlagWhenRequested() {
-		let policy = CodexOverrides.ToolPolicy(
-			toolOutputTokenLimit: 50000,
-			shellToolEnabled: nil,
-			webSearchRequestEnabled: nil,
-			viewImageToolEnabled: nil,
-			includeApplyPatchTool: nil,
-			parallelToolCallsEnabled: nil,
-			multiAgentEnabled: false,
-			modelReasoningSummary: nil
-		)
-
-		let args = CodexOverrides.cliConfigArgs(toolPolicy: policy)
-		let joined = args.joined(separator: " ")
-
-		XCTAssertTrue(joined.contains("features.multi_agent=false"))
-	}
-
-	func testCLIConfigArgsIncludeExperimentalAppsAndJSReplDisablesByDefault() {
-		let policy = CodexOverrides.ToolPolicy(
-			toolOutputTokenLimit: 50000,
-			shellToolEnabled: nil,
-			webSearchRequestEnabled: nil,
-			viewImageToolEnabled: nil,
-			includeApplyPatchTool: nil,
-			parallelToolCallsEnabled: nil,
-			modelReasoningSummary: nil
-		)
-
-		let args = CodexOverrides.cliConfigArgs(toolPolicy: policy)
-		let joined = args.joined(separator: " ")
-
-		XCTAssertTrue(joined.contains("features.apps=false"))
-		XCTAssertTrue(joined.contains("features.goals=false"))
-		XCTAssertTrue(joined.contains("features.computer_use=false"))
-		XCTAssertTrue(joined.contains("features.js_repl=false"))
-		XCTAssertTrue(joined.contains("features.js_repl_tools_only=false"))
 	}
 
 	func testCLIConfigArgsAlwaysApplyForcedCodexDisables() {

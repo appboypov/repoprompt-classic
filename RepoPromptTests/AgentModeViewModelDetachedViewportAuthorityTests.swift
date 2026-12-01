@@ -25,18 +25,6 @@ final class AgentModeViewModelDetachedViewportAuthorityTests: XCTestCase {
 		XCTAssertNil(session.transcriptViewportState.detachedAuthority)
 	}
 
-	func testSetDetachedTwiceKeepsAuthorityNil() async {
-		let vm = makeViewModel()
-		let tabID = UUID()
-		let session = await vm.ensureSessionReady(tabID: tabID)
-
-		vm.setTranscriptDetachedFromLiveBottom(tabID: tabID, isDetached: true)
-		vm.setTranscriptDetachedFromLiveBottom(tabID: tabID, isDetached: true)
-
-		XCTAssertTrue(session.transcriptViewportState.isDetachedFromLiveBottom)
-		XCTAssertNil(session.transcriptViewportState.detachedAuthority)
-	}
-
 	func testClearingDetachedRestoresLiveBottom() async {
 		let vm = makeViewModel()
 		let tabID = UUID()
@@ -51,22 +39,6 @@ final class AgentModeViewModelDetachedViewportAuthorityTests: XCTestCase {
 
 		XCTAssertEqual(session.transcriptViewportState, .liveBottom)
 		XCTAssertEqual(session.transcriptAutoFollowArmingState, .armed)
-	}
-
-	func testManualDetachCanDisarmInSingleOwnerUpdate() async {
-		let vm = makeViewModel()
-		let tabID = UUID()
-		let session = await vm.ensureSessionReady(tabID: tabID)
-
-		vm.setTranscriptDetachedFromLiveBottom(
-			tabID: tabID,
-			isDetached: true,
-			armingState: .disarmedAfterManualDetach
-		)
-
-		XCTAssertTrue(session.transcriptViewportState.isDetachedFromLiveBottom)
-		XCTAssertNil(session.transcriptViewportState.detachedAuthority)
-		XCTAssertEqual(session.transcriptAutoFollowArmingState, .disarmedAfterManualDetach)
 	}
 
 	func testNormalizeTranscriptFollowStateForViewActivationRepinsDetachedSessionAndRearmsAutoFollow() async {

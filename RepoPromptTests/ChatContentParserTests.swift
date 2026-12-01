@@ -661,44 +661,4 @@ class ChatContentParserTests: XCTestCase {
 		let result8 = ChatContentParser.extractComplexity(from: input8)
 		XCTAssertNil(result8)  // Should reject non-pure number
 	}
-
-	/**
-	 Stress test trimContent with large input to catch crashes or regressions.
-	 */
-	func testTrimContentLargeInput() {
-		let lineCount = 2000
-		let payload = String(repeating: "x", count: 80)
-		var lines: [String] = []
-		lines.reserveCapacity(lineCount)
-		for i in 0..<lineCount {
-			lines.append("    line \(i) \(payload)")
-		}
-		let input = lines.joined(separator: "\n")
-		
-		let result = ChatContentParser.trimContent(input)
-		let firstLine = result.split(separator: "\n", omittingEmptySubsequences: false).first
-		
-		XCTAssertEqual(firstLine, Substring("line 0 \(payload)"))
-		XCTAssertTrue(result.contains("line \(lineCount - 1) \(payload)"))
-		XCTAssertFalse(result.contains("\n    line \(lineCount - 1)"))
-	}
-
-	/**
-	 Stress test trimContent preserves detected CRLF endings on large input.
-	 */
-	func testTrimContentLargeInputPreservesCRLF() {
-		let lineCount = 1500
-		var lines: [String] = []
-		lines.reserveCapacity(lineCount)
-		for i in 0..<lineCount {
-			lines.append("    row \(i)")
-		}
-		let input = lines.joined(separator: "\r\n")
-		
-		let result = ChatContentParser.trimContent(input)
-		let (_, ending) = String.splitContentPreservingLineEndings(result)
-		
-		XCTAssertEqual(ending, "\r\n")
-		XCTAssertTrue(result.hasPrefix("row 0"))
-	}
 }

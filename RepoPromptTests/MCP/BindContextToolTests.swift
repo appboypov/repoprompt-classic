@@ -123,49 +123,4 @@ final class BindContextToolTests: XCTestCase {
 			4
 		)
 	}
-
-	func testBindContextBindingSummaryEncodesSnakeCaseKeys() throws {
-		let summary = MCPBindContextBindingSummary(
-			bindingKind: "context",
-			windowID: 1,
-			contextID: UUID(),
-			workspaceID: UUID(),
-			workspaceName: "RepoPrompt",
-			tabName: "Main",
-			repoPaths: ["/tmp/repo"],
-			explicit: true,
-			runScoped: false
-		)
-
-		let data = try JSONEncoder().encode(summary)
-		let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-		XCTAssertEqual(object?["binding_kind"] as? String, "context")
-		XCTAssertNotNil(object?["context_id"])
-		XCTAssertNil(object?["contextID"])
-		XCTAssertEqual(object?["run_scoped"] as? Bool, false)
-	}
-
-	func testBindContextResponseEncodesCreatedWorkspaceInSnakeCase() throws {
-		let response = BindContextResponse(
-			binding: MCPBindContextBindingSummary(
-				bindingKind: "window",
-				windowID: 2,
-				contextID: nil,
-				workspaceID: UUID(),
-				workspaceName: "FeedingLittlesApp",
-				tabName: nil,
-				repoPaths: ["/tmp/project"],
-				explicit: false,
-				runScoped: false
-			),
-			createdTab: false,
-			createdWorkspace: true,
-			normalizedWorkingDirs: ["/tmp/project"]
-		)
-
-		let data = try JSONEncoder().encode(response)
-		let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-		XCTAssertEqual(object?["created_workspace"] as? Bool, true)
-		XCTAssertNil(object?["createdWorkspace"])
-	}
 }

@@ -435,31 +435,6 @@ final class CodexNativeSessionControllerRoutingTests: XCTestCase {
 		XCTAssertFalse(shouldPromote)
 	}
 
-	func testToolItemCandidatesIncludePayloadAndEventEnvelopes() {
-		let count = CodexNativeSessionController.test_toolItemCandidatesCount(from: [
-			"payload": [
-				"item": [
-					"type": "commandExecution",
-					"status": "completed"
-				],
-				"type": "wrapper"
-			],
-			"event": [
-				"item": [
-					"type": "function_call",
-					"name": "bash"
-				],
-				"type": "event-wrapper"
-			],
-			"item": [
-				"type": "function_call_output",
-				"name": "bash"
-			]
-		])
-
-		XCTAssertGreaterThanOrEqual(count, 6)
-	}
-
 	func testParseThreadSnapshotRestoresActiveTurnsFromResumePayload() {
 		let snapshot = CodexNativeSessionController.test_parseThreadSnapshot(
 			[

@@ -7,10 +7,6 @@ struct HistoricalMetricSnapshot: Equatable {
 	subscript(_ metricName: String) -> Int {
 		values[metricName] ?? 0
 	}
-
-	func reports(_ metricName: String) -> Bool {
-		values.keys.contains(metricName)
-	}
 }
 
 struct HistoricalMetricReport {
@@ -20,14 +16,6 @@ struct HistoricalMetricReport {
 	let projection: HistoricalMetricSnapshot
 	let export: HistoricalMetricSnapshot
 	let persistedStorage: HistoricalMetricSnapshot
-
-	func reports(_ metricName: String) -> Bool {
-		rawFixture.reports(metricName)
-			&& normalizedModel.reports(metricName)
-			&& projection.reports(metricName)
-			&& export.reports(metricName)
-			&& persistedStorage.reports(metricName)
-	}
 }
 
 enum HistoricalAuditMetricEvaluator {
@@ -73,20 +61,6 @@ enum HistoricalAuditMetricEvaluator {
 		"sessionFileBytesOriginal",
 		"sourceThinkingRowCountOriginal"
 	]
-
-	static func expectedMetricNames(in manifest: HistoricalAuditManifest) -> Set<String> {
-		Set(manifest.cases.flatMap { auditCase in
-			Array((auditCase.expectedMetricsAfterFix ?? [:]).keys)
-		})
-	}
-
-	static func allManifestMetricNames(in manifest: HistoricalAuditManifest) -> Set<String> {
-		Set(manifest.cases.flatMap { auditCase in
-			Array((auditCase.expectedMetricsAfterFix ?? [:]).keys)
-				+ Array((auditCase.expectedMetricsCurrent ?? [:]).keys)
-				+ Array((auditCase.sourceOriginalMetrics ?? [:]).keys)
-		})
-	}
 
 	static func report(
 		caseID: String,

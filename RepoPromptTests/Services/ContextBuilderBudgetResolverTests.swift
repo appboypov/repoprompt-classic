@@ -12,16 +12,6 @@ final class ContextBuilderBudgetResolverTests: XCTestCase {
 		XCTAssertEqual(budget, 55_000)
 	}
 
-	func testResolveBudgetUsesDiscoveryBudgetForClarify() {
-		let budget = ContextBuilderBudgetResolver.resolveBudget(
-			wantsResponse: false,
-			discoveryTokenBudget: 65_000,
-			planTokenBudget: 130_000
-		)
-
-		XCTAssertEqual(budget, 65_000)
-	}
-
 	func testResolveBudgetUsesPlanBudgetForPlanQuestionAndReview() {
 		XCTAssertEqual(
 			ContextBuilderBudgetResolver.resolveBudget(

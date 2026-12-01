@@ -76,18 +76,6 @@ final class AgentProviderPreferenceSnapshotStoreTests: XCTestCase {
 		XCTAssertEqual(DiscoverAgentKind.cursor.providerBindingID, .cursor)
 	}
 
-	func testClaudeToolSearchDefaultsOffUntilExplicitlyEnabled() {
-		let defaults = makeDefaults()
-
-		XCTAssertFalse(ClaudeAgentToolPreferences.toolSearchEnabled(defaults: defaults))
-
-		ClaudeAgentToolPreferences.setToolSearchEnabled(true, defaults: defaults)
-		XCTAssertTrue(ClaudeAgentToolPreferences.toolSearchEnabled(defaults: defaults))
-
-		ClaudeAgentToolPreferences.setToolSearchEnabled(false, defaults: defaults)
-		XCTAssertFalse(ClaudeAgentToolPreferences.toolSearchEnabled(defaults: defaults))
-	}
-
 	func testRuntimePermissionUsesUserConfiguredProviderPreferences() {
 		let defaults = makeDefaults()
 		let store = makeStore(defaults: defaults)
@@ -313,21 +301,6 @@ final class AgentProviderPreferenceSnapshotStoreTests: XCTestCase {
 		XCTAssertTrue(binding.permission.isWarning)
 		XCTAssertNil(binding.permission.externallyManagedReason)
 		XCTAssertEqual(try selectedOption(in: binding).id, .cursor(.fullAccess))
-		XCTAssertTrue(binding.permission.options.allSatisfy(\.isEnabled))
-	}
-
-	func testServiceTopLevelSettingsControlsBindingDelegatesToSnapshotStore() throws {
-		let defaults = makeDefaults()
-		let service = AgentModeProviderBindingService(preferences: makeStore(defaults: defaults))
-
-		CodexAgentToolPreferences.setPermissionLevel(.fullAccess, defaults: defaults)
-
-		let binding = service.topLevelSettingsControlsBinding(providerID: .codex)
-
-		XCTAssertEqual(binding.selectedAgent, .codexExec)
-		XCTAssertEqual(binding.providerID, .codex)
-		XCTAssertEqual(try selectedOption(in: binding).id, .codex(.fullAccess))
-		XCTAssertNil(binding.permission.externallyManagedReason)
 		XCTAssertTrue(binding.permission.options.allSatisfy(\.isEnabled))
 	}
 

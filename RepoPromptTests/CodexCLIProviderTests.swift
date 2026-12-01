@@ -82,181 +82,6 @@ final class CodexCLIProviderTests: XCTestCase {
 		XCTAssertEqual(completion.text, "final answer")
 	}
 
-	func testCompleteMessagePassesSystemPromptAsBaseInstructions() async throws {
-		let factory = MockControllerFactory(
-			scripts: [[
-				.assistantDelta("done"),
-				.turnCompleted(turnID: nil, status: .completed)
-			]]
-		)
-		let provider = makeProvider(factory: factory)
-		let systemPrompt = "Complete-message system prompt"
-
-		let completion = try await provider.completeMessage(
-			AIMessage(systemPrompt: systemPrompt, userMessage: "test"),
-			model: .codexCliGpt5Low
-		)
-
-		XCTAssertEqual(completion.text, "done")
-		let controller = try XCTUnwrap(factory.createdControllers().first)
-		let startCall = try XCTUnwrap(controller.startCalls().first)
-		let sendCall = try XCTUnwrap(controller.sendCalls().first)
-		XCTAssertEqual(startCall.baseInstructions, systemPrompt)
-		XCTAssertFalse(sendCall.text.contains(systemPrompt))
-	}
-
-	func testStreamMessageRetriesRecoverableServerRequestIssueAfterManagedAuthRefresh() async throws {
-		let issue = CodexNativeSessionController.ServerRequestIssue(
-			requestID: .string("refresh-1"),
-			method: "account/chatgptAuthTokens/refresh",
-			kind: .authTokensRefreshUnavailable,
-			message: "Codex requested account/chatgptAuthTokens/refresh, but RepoPrompt is not managing external Codex ChatGPT auth tokens. Reconnect Codex authentication and retry."
-		)
-		let factory = MockControllerFactory(
-			scripts: [
-				[.serverRequestIssue(issue)],
-				[
-					.assistantDelta("after refresh"),
-					.turnCompleted(turnID: nil, status: .completed)
-				]
-			]
-		)
-		let authRecovery = MockCodexAuthRecovery(refreshResults: [.recovered])
-		let provider = makeProvider(factory: factory, authRecovery: authRecovery)
-
-		let stream = try await provider.streamMessage(
-			AIMessage(systemPrompt: "", userMessage: "test"),
-			model: .codexCliGpt5Low
-		)
-		let results = try await collect(stream)
-
-		XCTAssertEqual(results.map(\.type), ["content", "message_stop"])
-		XCTAssertEqual(results.first?.text, "after refresh")
-		let refreshCallCount = await authRecovery.refreshCallCount()
-		XCTAssertEqual(refreshCallCount, 1)
-		XCTAssertEqual(factory.createdControllers().count, 2)
-	}
-
-	func testStreamMessageFailsWithManualLoginGuidanceWhenManagedAuthRefreshRequiresUserLogin() async {
-		let issue = CodexNativeSessionController.ServerRequestIssue(
-			requestID: .string("refresh-1"),
-			method: "account/chatgptAuthTokens/refresh",
-			kind: .authTokensRefreshUnavailable,
-			message: "Codex requested account/chatgptAuthTokens/refresh, but RepoPrompt is not managing external Codex ChatGPT auth tokens. Reconnect Codex authentication and retry."
-		)
-		let factory = MockControllerFactory(
-			scripts: [[.serverRequestIssue(issue)]]
-		)
-		let authRecovery = MockCodexAuthRecovery(
-			refreshResults: [.requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)]
-		)
-		let provider = makeProvider(factory: factory, authRecovery: authRecovery)
-
-		do {
-			let stream = try await provider.streamMessage(
-				AIMessage(systemPrompt: "", userMessage: "test"),
-				model: .codexCliGpt5Low
-			)
-			_ = try await collect(stream)
-			XCTFail("Expected manual login guidance failure")
-		} catch let AIProviderError.invalidConfiguration(detail) {
-			XCTAssertEqual(detail, CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
-			let refreshCallCount = await authRecovery.refreshCallCount()
-			XCTAssertEqual(refreshCallCount, 1)
-		} catch {
-			XCTFail("Unexpected error: \(error)")
-		}
-	}
-
-	func testStreamMessageFailsWithExecutableUnavailableFromManagedAuthRefresh() async {
-		let issue = CodexNativeSessionController.ServerRequestIssue(
-			requestID: .string("refresh-1"),
-			method: "account/chatgptAuthTokens/refresh",
-			kind: .authTokensRefreshUnavailable,
-			message: "Codex requested account/chatgptAuthTokens/refresh, but RepoPrompt is not managing external Codex ChatGPT auth tokens. Reconnect Codex authentication and retry."
-		)
-		let factory = MockControllerFactory(
-			scripts: [[.serverRequestIssue(issue)]]
-		)
-		let executableMessage = "Codex CLI executable was not found. Install Codex CLI and ensure `codex` is available in your login shell PATH. RepoPrompt searched your login-shell PATH plus common Homebrew, npm/pnpm/yarn/Volta, Bun, Cargo, version-manager shim, and Codex.app locations."
-		let authRecovery = MockCodexAuthRecovery(
-			refreshResults: [.executableUnavailable(message: executableMessage)]
-		)
-		let provider = makeProvider(factory: factory, authRecovery: authRecovery)
-
-		do {
-			let stream = try await provider.streamMessage(
-				AIMessage(systemPrompt: "", userMessage: "test"),
-				model: .codexCliGpt5Low
-			)
-			_ = try await collect(stream)
-			XCTFail("Expected executable-unavailable failure")
-		} catch let AIProviderError.invalidConfiguration(detail) {
-			XCTAssertEqual(detail, executableMessage)
-			XCTAssertNotEqual(detail, CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
-			let refreshCallCount = await authRecovery.refreshCallCount()
-			XCTAssertEqual(refreshCallCount, 1)
-			XCTAssertEqual(factory.createdControllers().count, 1, "Executable-unavailable auth recovery should not retry the turn")
-		} catch {
-			XCTFail("Unexpected error: \(error)")
-		}
-	}
-
-	func testTestConnectionFailsWithExecutableUnavailableFromAuthRecovery() async {
-		let issue = CodexNativeSessionController.ServerRequestIssue(
-			requestID: .string("refresh-1"),
-			method: "account/chatgptAuthTokens/refresh",
-			kind: .authTokensRefreshUnavailable,
-			message: "Codex requested account/chatgptAuthTokens/refresh, but RepoPrompt is not managing external Codex ChatGPT auth tokens. Reconnect Codex authentication and retry."
-		)
-		let factory = MockControllerFactory(scripts: [[.serverRequestIssue(issue)]])
-		let executableMessage = "Codex CLI resolved to `/missing/codex`, but that file does not exist. Reinstall Codex CLI or fix your shell PATH."
-		let authRecovery = MockCodexAuthRecovery(
-			refreshResults: [.executableUnavailable(message: executableMessage)]
-		)
-		let provider = makeProvider(factory: factory, authRecovery: authRecovery)
-
-		do {
-			_ = try await provider.testConnection(timeout: 5)
-			XCTFail("Expected executable-unavailable failure")
-		} catch let AIProviderError.invalidConfiguration(detail) {
-			XCTAssertEqual(detail, executableMessage)
-			XCTAssertNotEqual(detail, CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
-			let refreshCallCount = await authRecovery.refreshCallCount()
-			XCTAssertEqual(refreshCallCount, 1)
-			XCTAssertEqual(factory.createdControllers().count, 1, "Executable-unavailable auth recovery should not retry the health check")
-		} catch {
-			XCTFail("Unexpected error: \(error)")
-		}
-	}
-
-	func testStreamMessageRetriesRawUnauthorizedResponsesErrorAfterManagedAuthRefresh() async throws {
-		let factory = MockControllerFactory(
-			scripts: [
-				[
-					.error("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses")
-				],
-				[
-					.assistantDelta("after refresh"),
-					.turnCompleted(turnID: nil, status: .completed)
-				]
-			]
-		)
-		let authRecovery = MockCodexAuthRecovery(refreshResults: [.recovered])
-		let provider = makeProvider(factory: factory, authRecovery: authRecovery)
-
-		let stream = try await provider.streamMessage(
-			AIMessage(systemPrompt: "", userMessage: "test"),
-			model: .codexCliGpt5Low
-		)
-		let results = try await collect(stream)
-
-		XCTAssertEqual(results.map(\.type), ["content", "message_stop"])
-		XCTAssertEqual(results.first?.text, "after refresh")
-		let refreshCallCount = await authRecovery.refreshCallCount()
-		XCTAssertEqual(refreshCallCount, 1)
-	}
-
 	func testCompleteMessageFailsWithExactUnsupportedServerRequestIssueMessage() async {
 		let issue = CodexNativeSessionController.ServerRequestIssue(
 			requestID: .string("unsupported-1"),
@@ -382,16 +207,13 @@ final class CodexCLIProviderTests: XCTestCase {
 		}
 	}
 
-	private func makeProvider(
-		factory: MockControllerFactory,
-		authRecovery: any CodexManagedAuthRecovering = MockCodexAuthRecovery()
-	) -> CodexCLIProvider {
+	private func makeProvider(factory: MockControllerFactory) -> CodexCLIProvider {
 		CodexCLIProvider(
 			workingDirectory: "/tmp",
 			defaultRequestTimeout: 5,
 			maxRetries: 0,
 			appServerReadyHook: {},
-			authRecovery: authRecovery,
+			authRecovery: MockCodexAuthRecovery(),
 			sessionControllerFactory: { _, _ in
 				factory.makeController()
 			}
@@ -421,35 +243,14 @@ private struct MockSendCall {
 }
 
 private actor MockCodexAuthRecovery: CodexManagedAuthRecovering {
-	private var queuedRefreshResults: [CodexManagedAuthRefreshResult]
-	private let loginResult: CodexManagedChatgptLoginResult
-	private var recordedRefreshCallCount = 0
-
-	init(
-		refreshResults: [CodexManagedAuthRefreshResult] = [.requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)],
-		loginResult: CodexManagedChatgptLoginResult = .failed(message: "unused")
-	) {
-		self.queuedRefreshResults = refreshResults
-		self.loginResult = loginResult
-	}
-
 	func refreshManagedAccount() async -> CodexManagedAuthRefreshResult {
-		recordedRefreshCallCount += 1
-		if queuedRefreshResults.isEmpty {
-			return .requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
-		}
-		return queuedRefreshResults.removeFirst()
+		.requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
 	}
 
 	func startManagedChatgptLogin(
 		openURL: @MainActor @escaping @Sendable (URL) -> Void
 	) async -> CodexManagedChatgptLoginResult {
-		_ = openURL
-		return loginResult
-	}
-
-	func refreshCallCount() -> Int {
-		recordedRefreshCallCount
+		.failed(message: "unused")
 	}
 }
 

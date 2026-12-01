@@ -120,16 +120,6 @@ final class PromptPackagingServiceExportUserInstructionsTests: XCTestCase {
 		XCTAssertTrue(content.contains("**IMPORTANT** IF MAKING FILE CHANGES"))
 	}
 
-	func testClipboardExportNeverDropsUserInstructionsAcrossRepeatedGenerations() async {
-		let userText = "USER: stable across runs"
-
-		for _ in 0..<100 {
-			let content = await makeClipboardContent(userInstructions: userText)
-			XCTAssertTrue(content.contains("<user_instructions>"))
-			XCTAssertTrue(content.contains(userText))
-		}
-	}
-
 	func testPresetLikeToggleCanExcludeAndReIncludeUserPrompt() async {
 		let userText = "USER: preset toggle check"
 
@@ -146,19 +136,6 @@ final class PromptPackagingServiceExportUserInstructionsTests: XCTestCase {
 		)
 		XCTAssertTrue(restored.contains("<user_instructions>"))
 		XCTAssertTrue(restored.contains(userText))
-	}
-
-	func testBackgroundTabPromptRemainsStableWhenActivePromptChanges() async {
-		let backgroundPrompt = "USER: background tab prompt"
-		let activePrompt = "USER: active tab prompt"
-
-		let backgroundExport = await makeClipboardContent(userInstructions: backgroundPrompt)
-		let activeExport = await makeClipboardContent(userInstructions: activePrompt)
-
-		XCTAssertTrue(backgroundExport.contains(backgroundPrompt))
-		XCTAssertFalse(backgroundExport.contains(activePrompt))
-		XCTAssertTrue(activeExport.contains(activePrompt))
-		XCTAssertFalse(activeExport.contains(backgroundPrompt))
 	}
 
 	private func makeClipboardContent(

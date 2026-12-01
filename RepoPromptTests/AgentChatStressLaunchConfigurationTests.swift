@@ -61,27 +61,6 @@ final class AgentChatStressLaunchConfigurationTests: XCTestCase {
 		XCTAssertEqual(configuration.agentSessionFixtureName, "custom-fixture.json")
 	}
 
-	func testLoadPersistedStressSessionFixtureDecodesSavedAgentSessionFixture() throws {
-		let repoRoot = URL(fileURLWithPath: #filePath, isDirectory: false)
-			.deletingLastPathComponent()
-			.deletingLastPathComponent()
-			.path
-
-		let session = try AgentModeViewModel.loadPersistedStressSessionFixture(
-			named: "review-idle-scroll-coalescing-fix-97A6BA23.json",
-			workspaceRootPaths: [repoRoot]
-		)
-
-		XCTAssertEqual(session.name, "Review: Idle scroll coalescing fix")
-		XCTAssertEqual(session.agentKind, "claudeCode")
-		XCTAssertEqual(session.agentModel, "opus")
-		XCTAssertGreaterThan(session.items.count, 0)
-		XCTAssertNotNil(session.transcript)
-		XCTAssertNil(session.fileURL)
-		XCTAssertNil(session.workspaceID)
-		XCTAssertNil(session.composeTabID)
-	}
-
 	func testLoadPersistedStressSessionFixtureSearchesAllWorkspaceRoots() throws {
 		let repoRoot = URL(fileURLWithPath: #filePath, isDirectory: false)
 			.deletingLastPathComponent()

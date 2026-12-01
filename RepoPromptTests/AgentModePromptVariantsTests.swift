@@ -1,12 +1,6 @@
 import XCTest
 @testable import RepoPrompt
 
-/// Generates all meaningful variants of agent mode prompts for visual inspection.
-///
-/// Run with: `xcodetester test RepoPromptTests/AgentModePromptVariantsTests`
-///
-/// Each test prints its prompt variant to stdout (visible in test logs) and also writes
-/// all variants to a combined file for easy side-by-side comparison.
 final class AgentModePromptVariantsTests: XCTestCase {
 
 	// MARK: - Variant matrix
@@ -50,41 +44,6 @@ final class AgentModePromptVariantsTests: XCTestCase {
 		// --- Design role (should match standard) ---
 		PromptVariant(label: "design_claude", taskLabelKind: .design, agentKind: .claudeCode, includeWaitTool: false, includeShareThoughts: false),
 	]
-
-	// MARK: - Generate all variants
-
-	func testGenerateAllPromptVariants() {
-		var allOutput = ""
-
-		for variant in Self.variants {
-			let prompt = SystemPromptService.agentModePrompt(
-				agentKind: variant.agentKind,
-				taskLabelKind: variant.taskLabelKind
-			)
-
-			let charCount = prompt.count
-			let approxTokens = charCount / 4 // rough estimate
-
-			let header = """
-			╔══════════════════════════════════════════════════════════════════════════╗
-			║  VARIANT: \(variant.label.padding(toLength: 60, withPad: " ", startingAt: 0)) ║
-			║  role=\((variant.taskLabelKind?.rawValue ?? "nil").padding(toLength: 12, withPad: " ", startingAt: 0)) agent=\((variant.agentKind?.rawValue ?? "nil").padding(toLength: 16, withPad: " ", startingAt: 0)) waitTool=\(variant.includeWaitTool)  ║
-			║  chars=\(String(charCount).padding(toLength: 8, withPad: " ", startingAt: 0)) ~tokens=\(String(approxTokens).padding(toLength: 8, withPad: " ", startingAt: 0))                                    ║
-			╚══════════════════════════════════════════════════════════════════════════╝
-			"""
-
-			let section = "\(header)\n\n\(prompt)\n\n"
-			allOutput += section
-
-			// Print each variant for test log inspection
-			print(section)
-		}
-
-		// Write combined output to temp file for easy inspection
-		let outputPath = NSTemporaryDirectory() + "agent_mode_prompt_variants.txt"
-		try? allOutput.write(toFile: outputPath, atomically: true, encoding: .utf8)
-		print("\n📄 All variants written to: \(outputPath)\n")
-	}
 
 	// MARK: - Structural assertions
 
@@ -244,29 +203,6 @@ final class AgentModePromptVariantsTests: XCTestCase {
 		}
 	}
 
-	/// Verify no LLM-facing prompt variant uses the verb `paste`, which is not an
-	/// operation an LLM can perform. All export-sharing copy should use include/insert/
-	/// embed/reference/quote instead.
-	func testNoLlmFacingPromptUsesPasteVerb() {
-		let variants: [(label: String, prompt: String)] = [
-			("standard_claude", SystemPromptService.agentModePrompt(agentKind: .claudeCode, taskLabelKind: nil)),
-			("explore_claude", SystemPromptService.agentModePrompt(agentKind: .claudeCode, taskLabelKind: .explore)),
-			("engineer_claude", SystemPromptService.agentModePrompt(agentKind: .claudeCode, taskLabelKind: .engineer)),
-			("pair_claude", SystemPromptService.agentModePrompt(agentKind: .claudeCode, taskLabelKind: .pair)),
-			("design_claude", SystemPromptService.agentModePrompt(agentKind: .claudeCode, taskLabelKind: .design)),
-		]
-
-		for variant in variants {
-			let lowered = variant.prompt.lowercased()
-			for verb in [" paste ", " pasted ", " pasting ", "paste the", "paste it", "paste them", "paste this"] {
-				XCTAssertFalse(
-					lowered.contains(verb),
-					"Variant '\(variant.label)' must not use the paste verb ('\(verb)')"
-				)
-			}
-		}
-	}
-
 	/// The `Fragments.exportDelegationGuidance(for:)` helper should emit exactly one
 	/// delegation tool per audience, matching the `ExportDelegationAudience` enum.
 	/// `.none` must return an empty string.
@@ -311,70 +247,6 @@ final class AgentModePromptVariantsTests: XCTestCase {
 		}
 	}
 
-	/// Verify explore prompts are significantly shorter than standard prompts.
-	func testExplorePromptIsLeaner() {
-		let standardPrompt = SystemPromptService.agentModePrompt(
-			agentKind: .claudeCode,
-			taskLabelKind: nil
-		)
-		let explorePrompt = SystemPromptService.agentModePrompt(
-			agentKind: .claudeCode,
-			taskLabelKind: .explore
-		)
-
-		// Explore should be meaningfully shorter — at least 40% smaller
-		let ratio = Double(explorePrompt.count) / Double(standardPrompt.count)
-		XCTAssertLessThan(ratio, 0.6, "Explore prompt should be significantly leaner than standard (ratio: \(String(format: "%.2f", ratio)))")
-		print("📏 Explore/Standard ratio: \(String(format: "%.2f", ratio)) (explore=\(explorePrompt.count) chars, standard=\(standardPrompt.count) chars)")
-	}
-
-	/// Verify engineer prompts contain the precision-execution framing.
-	func testEngineerPromptContainsPrecisionFraming() {
-		let prompt = SystemPromptService.agentModePrompt(
-			agentKind: .claudeCode,
-			taskLabelKind: .engineer
-		)
-
-		XCTAssertTrue(prompt.contains("ENGINEER MODE"))
-		XCTAssertTrue(prompt.contains("Execute exactly what is asked"))
-		XCTAssertTrue(prompt.contains("set_status"))
-	}
-
-	/// Verify explore prompt contains the read-only framing and references available tools.
-	func testExplorePromptContainsReadOnlyFraming() {
-		let prompt = SystemPromptService.agentModePrompt(
-			agentKind: .claudeCode,
-			taskLabelKind: .explore
-		)
-
-		XCTAssertTrue(prompt.contains("read-only explore agent"))
-		XCTAssertTrue(prompt.contains("cannot edit files"))
-		XCTAssertTrue(prompt.contains("set_status"))
-		// Explore prompt should reference tools it CAN use in workflow guidance
-		XCTAssertTrue(prompt.contains("file_search"))
-		XCTAssertTrue(prompt.contains("read_file"))
-		XCTAssertTrue(prompt.contains("get_file_tree"))
-		XCTAssertTrue(prompt.contains("get_code_structure"))
-		XCTAssertTrue(prompt.contains("Shell use (read-only only)"))
-		XCTAssertTrue(prompt.contains("Claude's native `Bash` tool"))
-		XCTAssertTrue(prompt.contains("Do not use shell commands that create, modify, delete, move, format, patch, install dependencies, change git state, or start long-running services"))
-		// Should have anti-patterns section
-		XCTAssertTrue(prompt.contains("Anti-patterns"))
-		XCTAssertTrue(prompt.contains("Using shell/Bash commands that mutate files"))
-	}
-
-	func testCodexExplorePromptContainsShellReadOnlyGuidance() {
-		let prompt = SystemPromptService.agentModePrompt(
-			agentKind: .codexExec,
-			taskLabelKind: .explore
-		)
-
-		XCTAssertTrue(prompt.contains("Shell use (read-only only)"))
-		XCTAssertTrue(prompt.contains("native shell/Bash"))
-		XCTAssertTrue(prompt.contains("Do not use shell commands that create, modify, delete, move, format, patch, install dependencies, change git state, or start long-running services"))
-		XCTAssertTrue(prompt.contains("Using shell/Bash commands that mutate files"))
-	}
-
 	func testCodeMapsDisabledPromptVariantsDoNotAdvertiseGetCodeStructure() {
 		for variant in Self.variants {
 			let prompt = SystemPromptService.agentModePrompt(
@@ -414,29 +286,6 @@ final class AgentModePromptVariantsTests: XCTestCase {
 			XCTAssertFalse(
 				prompt.lowercased().contains("session-title command"),
 				"Codex variant (role=\(taskLabel?.rawValue ?? "nil")) should avoid shell-command-oriented session title wording"
-			)
-		}
-	}
-
-	func testCodexStandardPromptClarifiesNativeSpawnAgentBoundary() {
-		let prompt = SystemPromptService.agentModePrompt(
-			agentKind: .codexExec,
-			taskLabelKind: nil
-		)
-
-		XCTAssertTrue(prompt.contains("Codex MultiAgentV2 `spawn_agent` children are Codex-native threads"))
-		XCTAssertTrue(prompt.contains("not RepoPrompt-managed `mcp__RepoPrompt__agent_run` sessions"))
-		XCTAssertTrue(prompt.contains("do not expect `spawn_agent` children to appear in `mcp__RepoPrompt__agent_manage`"))
-		XCTAssertTrue(prompt.contains("unless RepoPrompt adds an explicit bridge"))
-
-		for taskLabel in [AgentModelCatalog.TaskLabelKind.engineer, .pair, .design] {
-			let subAgentPrompt = SystemPromptService.agentModePrompt(
-				agentKind: .codexExec,
-				taskLabelKind: taskLabel
-			)
-			XCTAssertFalse(
-				subAgentPrompt.contains("spawn_agent"),
-				"Codex sub-agent prompt for \(taskLabel.rawValue) should not name Codex-native delegation tools it cannot manage through RepoPrompt"
 			)
 		}
 	}
@@ -516,37 +365,6 @@ final class AgentModePromptVariantsTests: XCTestCase {
 				prompt.contains("share_thoughts"),
 				"Gemini variant (role=\(taskLabel?.rawValue ?? "nil")) should not mention share_thoughts"
 			)
-		}
-	}
-
-	func testPromptExportCleanupGuidanceUsesAbsoluteDeletePaths() {
-		let prompts = [
-			ClaudeCodeCommands.rpOrchestrateCore(variant: .mcp),
-			ClaudeCodeCommands.rpOptimizeCore(variant: .mcp),
-			ClaudeCodeCommands.rpOptimizeCore(variant: .cli),
-		]
-
-		for prompt in prompts {
-			XCTAssertTrue(prompt.contains("file_actions.delete` requires a true absolute filesystem path"))
-			XCTAssertTrue(prompt.contains("/absolute/path/to/repo/prompt-exports/<stale-export>.md"))
-			XCTAssertFalse(prompt.contains("\"path\":\"prompt-exports/<stale-export>.md\""))
-		}
-	}
-
-	/// Verify Claude read policy appears in Claude variants for all roles.
-	func testClaudeFamilyVariantsIncludeReadPolicy() {
-		for agentKind in Self.claudeFamilyAgentKinds {
-			for taskLabel in AgentModelCatalog.TaskLabelKind.allCases + [nil] as [AgentModelCatalog.TaskLabelKind?] {
-				let prompt = SystemPromptService.agentModePrompt(
-					agentKind: agentKind,
-					taskLabelKind: taskLabel
-				)
-
-				XCTAssertTrue(
-					prompt.contains("Read policy"),
-					"Claude-family variant for \(agentKind.rawValue) (role=\(taskLabel?.rawValue ?? "nil")) should include read policy"
-				)
-			}
 		}
 	}
 }

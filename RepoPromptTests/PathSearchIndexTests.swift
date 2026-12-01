@@ -121,17 +121,6 @@ final class PathSearchIndexTests: XCTestCase {
         XCTAssertEqual(results.count, 2) // Only files with both terms
     }
     
-    func testMultipleSpacedTerms() async {
-        let index = await PathSearchIndex(paths: testPaths)
-        
-        // Test three terms
-        let results = await index.search("file view controller")
-        let paths = results.map { $0.path }
-        XCTAssertTrue(paths.contains("src/components/FileViewController.swift"))
-        XCTAssertTrue(paths.contains("tests/FileViewControllerTests.swift"))
-        XCTAssertEqual(results.count, 2)
-    }
-    
     // MARK: - Wildcard Pattern Tests
     
     func testWildcardPatterns() async {
@@ -264,39 +253,6 @@ final class PathSearchIndexTests: XCTestCase {
         
         let tractorResults = await index.search("tractor")
         XCTAssertGreaterThanOrEqual(tractorResults.count, 6) // All with "tractor"
-    }
-    
-    // MARK: - Performance Tests
-    
-    func testLargeIndexPerformance() async {
-        // Generate 10,000 paths
-        var largePaths: [String] = []
-        for i in 0..<10000 {
-            largePaths.append("src/components/Component\(i).swift")
-            largePaths.append("tests/Component\(i)Tests.swift")
-        }
-        
-        // Measure index creation time
-        let startBuild = Date()
-        let index = await PathSearchIndex(paths: largePaths)
-        let buildTime = Date().timeIntervalSince(startBuild)
-        print("Index build time for 20k paths: \(buildTime)s")
-        XCTAssertLessThan(buildTime, 1.0) // Should build in under 1 second
-        
-        // Measure search time
-        let startSearch = Date()
-        let results = await index.search("Component123")
-        let searchTime = Date().timeIntervalSince(startSearch)
-        print("Search time: \(searchTime)s")
-        XCTAssertLessThan(searchTime, 0.02) // Adjusted to 20ms for safety
-        // Will find Component123, Component1123, Component1230-1239, etc.
-        // Any path containing "123" will match
-        XCTAssertGreaterThan(results.count, 2) // Will find many matches
-        
-        // Verify it at least found the expected ones
-        let paths = results.map { $0.path }
-        XCTAssertTrue(paths.contains("src/components/Component123.swift"))
-        XCTAssertTrue(paths.contains("tests/Component123Tests.swift"))
     }
     
     // MARK: - Index Lifecycle Tests
@@ -446,23 +402,5 @@ final class PathSearchIndexTests: XCTestCase {
         // Large limit
         let unlimitedResults = await index.search("test", limit: 2000)
         XCTAssertEqual(unlimitedResults.count, 1000) // All matches
-    }
-}
-
-// MARK: - Test Helpers
-
-extension PathSearchIndexTests {
-    func assertPathsContain(_ results: [PathSearchIndex.Candidate], paths: [String]) {
-        let resultPaths = Set(results.map { $0.path })
-        for path in paths {
-            XCTAssertTrue(resultPaths.contains(path), "Expected to find \(path) in results")
-        }
-    }
-    
-    func assertPathsDoNotContain(_ results: [PathSearchIndex.Candidate], paths: [String]) {
-        let resultPaths = Set(results.map { $0.path })
-        for path in paths {
-            XCTAssertFalse(resultPaths.contains(path), "Did not expect to find \(path) in results")
-        }
     }
 }

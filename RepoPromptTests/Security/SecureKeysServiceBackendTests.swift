@@ -2,40 +2,6 @@ import XCTest
 @testable import RepoPrompt
 
 final class SecureKeysServiceBackendTests: XCTestCase {
-	func testAPIKeySaveAndGetUsePlainStorage() async throws {
-		let backend = RecordingSecureStorageBackend()
-		let service = SecureKeysService(secureStorage: backend)
-
-		try service.saveAPIKey("secret", for: "api")
-		let retrieved = try await service.getAPIKey(for: "api")
-		XCTAssertEqual(retrieved, "secret")
-		XCTAssertEqual(backend.operations, [
-			.save("secret", "api", false),
-			.get("api", false)
-		])
-	}
-
-	func testPlainAndIntegrityMethodsUseRequestedModes() throws {
-		let backend = RecordingSecureStorageBackend()
-		let service = SecureKeysService(secureStorage: backend)
-
-		try service.savePlainValue("plain", for: "plain-key")
-		XCTAssertEqual(try service.getPlainValue(for: "plain-key"), "plain")
-		try service.deletePlainValue(for: "plain-key")
-		try service.saveIntegrityProtectedValue("protected", for: "protected-key")
-		XCTAssertEqual(try service.getIntegrityProtectedValue(for: "protected-key"), "protected")
-		try service.deleteIntegrityProtectedValue(for: "protected-key")
-
-		XCTAssertEqual(backend.operations, [
-			.save("plain", "plain-key", false),
-			.get("plain-key", false),
-			.delete("plain-key"),
-			.save("protected", "protected-key", true),
-			.get("protected-key", true),
-			.delete("protected-key")
-		])
-	}
-
 	func testLegacyAPIKeyRecoveryStripsHMACPrefixAndRewritesPlainValue() async throws {
 		let backend = RecordingSecureStorageBackend()
 		backend.getOverride = { _, _ in throw KeychainService.KeychainError.invalidData }

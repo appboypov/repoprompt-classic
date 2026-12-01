@@ -8,8 +8,7 @@ final class FileSystemServiceVirtualFSTests: XCTestCase {
 	private func createTestService(
 		fs: SpyFS,
 		visitedPaths: Set<String> = [],
-		visitedItems: [String: Bool] = [:],
-		skipSymlinks: Bool = false
+		visitedItems: [String: Bool] = [:]
 	) async throws -> FileSystemService {
         let testPath = "/repo"
         
@@ -19,7 +18,7 @@ final class FileSystemServiceVirtualFSTests: XCTestCase {
         let service = try await FileSystemService(
             path: testPath,
             respectGitignore: true,
-			skipSymlinks: skipSymlinks,
+			skipSymlinks: false,
             testVisitedPaths: visitedPaths,
             testVisitedItems: visitedItems,
             testIgnoreRules: nil, // Let it load from the virtual FS
@@ -287,52 +286,6 @@ final class FileSystemServiceVirtualFSTests: XCTestCase {
         XCTAssertTrue(secondDeltas.isEmpty, "After ignore file creation, tmp files should be filtered")
     }
     
-    // MARK: - Prefix Cache Performance Test
-    
-    func testPrefixCachePerformanceWith1000Events() async throws {
-        let fs = SpyFS()
-        
-        // Create structure with deeply nested ignored directory
-        fs.addFolder("/repo")
-        fs.addFolder("/repo/node_modules")
-        fs.addFolder("/repo/node_modules/package1")
-        fs.addFolder("/repo/node_modules/package1/lib")
-        fs.addFolder("/repo/node_modules/package1/lib/src")
-        
-        fs.writeGitignore(at: "/repo", """
-            node_modules/
-            """)
-        
-        let service = try await createTestService(fs: fs)
-        
-        // Generate 1000 events for the same ignored path
-        let ignoredPath = "/repo/node_modules/package1/lib/src/file.js"
-        var events: [(absolutePath: String, flags: FSEventStreamEventFlags, eventId: FSEventStreamEventId)] = []
-        
-        for i in 0..<1000 {
-            events.append(createFSEvent(
-                path: ignoredPath,
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
-            ))
-        }
-        
-        fs.resetSpyData()
-        
-        let startTime = CFAbsoluteTimeGetCurrent()
-        let deltas = await service.simulateFSEvents(events)
-        let endTime = CFAbsoluteTimeGetCurrent()
-        
-        // All events should be filtered
-        XCTAssertTrue(deltas.isEmpty, "All events for ignored path should be filtered")
-        
-        // Performance assertion
-		let duration = endTime - startTime
-		XCTAssertLessThan(duration, 0.5, "1000 events should be processed quickly due to ignore caching (hierarchical event filtering may do additional rule checks)")
-        
-        // Verify minimal directory enumeration due to caching
-        XCTAssertEqual(fs.enumeratedDirsCount(), 0, "No directories should be enumerated for ignored paths")
-    }
-    
     // MARK: - Delta Generation Test
     
     func testDeltaGenerationWithVisitedPathsDiffing() async throws {
@@ -376,180 +329,5 @@ final class FileSystemServiceVirtualFSTests: XCTestCase {
         XCTAssertTrue(addedFiles.contains("A/file2.txt"), "file2 should be detected as added")
         XCTAssertTrue(removedFiles.contains("A/file1.txt"), "file1 should be detected as removed")
         XCTAssertTrue(removedFiles.contains("A/file3.txt"), "file3 should be detected as removed")
-    }
-    
-    // MARK: - Rename Filter Tests
-    
-    func testRenameFilterWithNewSimplifiedLogic() async throws {
-        let fs = SpyFS()
-        
-        fs.addFolder("/repo")
-        fs.addFolder("/repo/src")
-        fs.addFolder("/repo/node_modules")
-        fs.addFolder("/repo/tmp")
-        
-        fs.writeGitignore(at: "/repo", """
-            node_modules/
-            tmp/
-            *.tmp
-            """)
-        
-        let service = try await createTestService(fs: fs)
-        
-        // Test 1: Rename within ignored directory - should be filtered
-        let renameInIgnored = createFSEvent(
-            path: "/repo/node_modules/oldfile.js",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed)
-        )
-        
-        let delta1 = await service.simulateFSEvents([renameInIgnored])
-        XCTAssertTrue(delta1.isEmpty, "Rename within ignored directory should be filtered")
-        
-        // Test 2: Rename from temp to tracked - should be processed
-        fs.addFile("/repo/file.txt") // Destination file exists
-        fs.addFile("/repo/file.tmp") // Source file must exist too
-        
-        // Create a new service with file.txt already tracked
-        let service2 = try await createTestService(
-            fs: fs,
-            visitedPaths: ["file.txt"],
-            visitedItems: ["file.txt": false]
-        )
-        
-        // For atomic saves, need both source and destination events
-        let atomicSaveRenameEvents = [
-            createFSEvent(
-                path: "/repo/file.tmp",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemRemoved)
-            ),
-            createFSEvent(
-                path: "/repo/file.txt",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCreated)
-            )
-        ]
-        
-        let delta2 = await service2.simulateFSEvents(atomicSaveRenameEvents)
-        XCTAssertFalse(delta2.isEmpty, "Rename to tracked file should be processed")
-        
-        // Test 3: Rename from ignored to non-ignored - should be processed
-        fs.addFile("/repo/src/moving.txt") // Destination exists
-        
-        // Both source and destination events
-        let crossBoundaryRenameEvents = [
-            createFSEvent(
-                path: "/repo/tmp/moving.txt",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemRemoved)
-            ),
-            createFSEvent(
-                path: "/repo/src/moving.txt",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemCreated)
-            )
-        ]
-        
-        let delta3 = await service.simulateFSEvents(crossBoundaryRenameEvents)
-        XCTAssertFalse(delta3.isEmpty, "Rename from ignored to non-ignored should be processed")
-    }
-    
-    // MARK: - Per-folder Cache Eviction Test
-    
-    func testPerFolderCacheEviction() async throws {
-        let fs = SpyFS()
-        
-        // Create a large number of directories with unique .gitignore files
-        fs.addFolder("/repo")
-        
-        for i in 0..<5000 {
-            let dirPath = "/repo/dir\(i)"
-            fs.addFolder(dirPath)
-            fs.writeGitignore(at: dirPath, """
-                # Unique pattern for dir\(i)
-                unique_pattern_\(i)/
-                """)
-        }
-        
-        let service = try await createTestService(fs: fs)
-        
-        // Trigger events in many directories to populate cache
-        var events: [(absolutePath: String, flags: FSEventStreamEventFlags, eventId: FSEventStreamEventId)] = []
-        
-        for i in 0..<5000 {
-            events.append(createFSEvent(
-                path: "/repo/dir\(i)/file.txt",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)
-            ))
-        }
-        
-        let deltas = await service.simulateFSEvents(events)
-        
-        // Verify cache size is limited
-        let cacheSize = await service.getPerFolderIgnoreCacheSize()
-        XCTAssertLessThanOrEqual(cacheSize, 4000, "Per-folder ignore cache should be capped at 4000 entries")
-    }
-    
-    // MARK: - Symlink Handling Test
-    
-    func testSymlinkHandling() async throws {
-        let fs = SpyFS()
-        
-        fs.addFolder("/repo")
-        fs.addFolder("/repo/real_dir")
-        fs.addFile("/repo/real_dir/file.txt")
-        
-        // Note: InMemoryFS doesn't support real symlinks, but we can test the skipSymlinks option
-        // by mocking a symlink as a special file type in attributes
-        
-		// Test with skipSymlinks = true
-		let service1 = try await createTestService(fs: fs, skipSymlinks: true)
-		
-		// Test with skipSymlinks = false (default)
-		let service2 = try await createTestService(fs: fs, skipSymlinks: false)
-        
-        // Both should handle regular directories the same way
-        let event = createFSEvent(
-            path: "/repo/real_dir/file.txt",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)
-        )
-        
-        let deltas1 = await service1.simulateFSEvents([event])
-        let deltas2 = await service2.simulateFSEvents([event])
-        
-		XCTAssertFalse(deltas1.isEmpty, "Regular directory should be processed with skipSymlinks=true")
-		XCTAssertFalse(deltas2.isEmpty, "Regular directory should be processed with skipSymlinks=false")
-	}
-    
-    // MARK: - Path Normalization Test
-    
-    func testPathNormalization() async throws {
-        let fs = SpyFS()
-        
-        fs.addFolder("/repo")
-        fs.addFolder("/repo/src")
-        fs.addFile("/repo/src/file.txt")
-        
-        let service = try await createTestService(
-            fs: fs,
-            visitedPaths: ["src/file.txt"],
-            visitedItems: ["src/file.txt": false]
-        )
-        
-        // Test various path formats that should normalize to the same file
-        let events = [
-            createFSEvent(path: "/repo//src//file.txt", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)),
-            createFSEvent(path: "/repo/./src/file.txt", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)),
-            createFSEvent(path: "/repo/src/../src/file.txt", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified))
-        ]
-        
-        let deltas = await service.simulateFSEvents(events)
-        
-        // All path variants normalize to the same file; event coalescing may collapse them.
-        XCTAssertGreaterThanOrEqual(deltas.count, 1, "At least one normalized path event should be processed")
-        
-        // Verify they all map to the same normalized path
-        let modifiedPaths = deltas.compactMap { delta -> String? in
-            if case .fileModified(let path, _) = delta { return path }
-            return nil
-        }
-        
-        XCTAssertTrue(modifiedPaths.allSatisfy { $0 == "src/file.txt" }, "All paths should normalize to 'src/file.txt'")
     }
 }

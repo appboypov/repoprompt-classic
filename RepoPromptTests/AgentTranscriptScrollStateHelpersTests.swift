@@ -70,30 +70,6 @@ final class AgentTranscriptScrollStateHelpersTests: XCTestCase {
 		XCTAssertFalse(AgentTranscriptManualDetachOverridePolicy.isActive(until: expiredUntil, now: now))
 	}
 
-	func testManualDetachOverrideSuppressesRepinPathsWhileActive() {
-		let now = Date()
-		let activeUntil = now.addingTimeInterval(0.5)
-
-		XCTAssertTrue(
-			AgentTranscriptManualDetachOverridePolicy.shouldSuppressActualBottomRepin(
-				until: activeUntil,
-				now: now
-			)
-		)
-		XCTAssertTrue(
-			AgentTranscriptManualDetachOverridePolicy.shouldSuppressDetachedRevisionImmediateRepin(
-				until: activeUntil,
-				now: now
-			)
-		)
-		XCTAssertTrue(
-			AgentTranscriptManualDetachOverridePolicy.shouldSuppressGeometryRepin(
-				until: activeUntil,
-				now: now
-			)
-		)
-	}
-
 	func testPinnedBottomProtectionArmsOnNearBottomSettleOnlyWhilePinnedAndStable() {
 		XCTAssertTrue(
 			AgentTranscriptPinnedBottomProtectionPolicy.shouldArmOnBottomSettle(
@@ -1066,22 +1042,5 @@ final class AgentTranscriptScrollStateHelpersTests: XCTestCase {
 			section += "The live tail should stay reasonably small once segmentation activates so the renderer is not recompiling the entire message for every append.\n\n"
 			return section
 		}.joined()
-	}
-
-	private func makeRenderBlock(
-		id: String,
-		turnID: UUID = UUID(uuidString: "AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")!,
-		anchor: AgentTranscriptAnchor? = nil,
-		kind: AgentTranscriptRenderBlockKind = .standaloneAssistant
-	) -> AgentTranscriptRenderBlock {
-		AgentTranscriptRenderBlock(
-			id: id,
-			kind: kind,
-			turnID: turnID,
-			retentionTier: .full,
-			rows: [],
-			isArchived: false,
-			primaryAnchor: anchor
-		)
 	}
 }

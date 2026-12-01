@@ -87,13 +87,4 @@ enum HistoricalAuditFixtureLoader {
 		try data.write(to: url, options: .atomic)
 		return url
 	}
-
-	static func makeTemporaryWorkspace(name: String = "HistoricalAudit", root: URL) -> WorkspaceModel {
-		WorkspaceModel(
-			name: name,
-			repoPaths: [root.path],
-			customStoragePath: root,
-			ephemeralFlag: true
-		)
-	}
 }

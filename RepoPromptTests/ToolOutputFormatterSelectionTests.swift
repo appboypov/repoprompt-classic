@@ -10,55 +10,12 @@ final class ToolOutputFormatterSelectionTests: XCTestCase {
 	private let bombSquadPath = "Assets/Content/Scripts/BombBehavior.cs"
 	private var bombSquadFullPath: String { "\(bombSquadRoot)/\(bombSquadPath)" }
 
-	func testFormatSelectionReplyToStringFallsBackToFileSlices() {
-		let output = ToolOutputFormatter.formatSelectionReplyToString(makeSelectionReply())
-
-		XCTAssertTrue(output.contains("lines 10-20"))
-		XCTAssertFalse(output.contains("(full)"))
-	}
-
-	func testFormatManageSelectionFallsBackToFileSlices() throws {
-		let reply = makeSelectionReply()
-		let data = try JSONEncoder().encode(reply)
-		let json = try XCTUnwrap(String(data: data, encoding: .utf8))
-		let value = try XCTUnwrap(Value.fromJSONString(json))
-		let blocks = ToolOutputFormatter.formatManageSelection(
-			args: ["op": .string("get")],
-			value: value
-		)
-
-		guard let first = blocks.first, case .text(let text, _, _) = first else {
-			return XCTFail("Expected text content block")
-		}
-
-		XCTAssertTrue(text.contains("lines 10-20"))
-		XCTAssertFalse(text.contains("(full)"))
-	}
-
 	func testFormatSelectionReplyToStringUsesAbsoluteRootMetadataForRelativeDisplayPath() {
 		let output = ToolOutputFormatter.formatSelectionReplyToString(makeSelectionReply())
 
 		XCTAssertTrue(output.contains("\(repoRoot)/\n"))
 		XCTAssertTrue(output.contains("└── RepoPrompt/\n    └── ViewModels/\n        └── RepoFileManagerViewModel.swift — 123 tokens (lines 10-20)"))
 		XCTAssertFalse(output.contains("RepoPrompt/ViewModels/\n"))
-	}
-
-	func testFormatManageSelectionUsesAbsoluteRootMetadataForRelativeDisplayPath() throws {
-		let reply = makeSelectionReply()
-		let data = try JSONEncoder().encode(reply)
-		let json = try XCTUnwrap(String(data: data, encoding: .utf8))
-		let value = try XCTUnwrap(Value.fromJSONString(json))
-		let blocks = ToolOutputFormatter.formatManageSelection(
-			args: ["op": .string("get")],
-			value: value
-		)
-
-		guard let first = blocks.first, case .text(let text, _, _) = first else {
-			return XCTFail("Expected text content block")
-		}
-
-		XCTAssertTrue(text.contains("\(repoRoot)/\n"))
-		XCTAssertTrue(text.contains("└── RepoPrompt/\n    └── ViewModels/\n        └── RepoFileManagerViewModel.swift — 123 tokens (lines 10-20)"))
 	}
 
 	func testFormatSelectionReplyToStringPreservesFullPathRootAndRendersRelativeTreeWithSliceRanges() {

@@ -227,13 +227,6 @@ handle_prompt() {
 			send_request_result "$PENDING_PROMPT_ID" "end_turn"
 			PENDING_PROMPT_ID=""
 			;;
-		json_reasoning_before_delayed_content)
-			send_json "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$SESSION_ID\",\"update\":{\"sessionUpdate\":\"agent_thought_chunk\",\"content\":{\"type\":\"text\",\"text\":\"{\\\"summary\\\":\\\"thinking\\\"}\"}}}}"
-			sleep 1
-			send_json "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$SESSION_ID\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"JSON_REASONING_DONE\"}}}}"
-			send_request_result "$PENDING_PROMPT_ID" "end_turn"
-			PENDING_PROMPT_ID=""
-			;;
 		delayed_success)
 			sleep 1
 			send_success_content

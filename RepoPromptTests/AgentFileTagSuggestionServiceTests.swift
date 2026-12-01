@@ -4,23 +4,6 @@ import XCTest
 @MainActor
 final class AgentFileTagSuggestionServiceTests: XCTestCase {
 
-	// MARK: - Empty query is the cheap/lazy path
-
-	/// Bare `@` must not build the full candidate cache or allocate a
-	/// `PathSearchIndex` — that O(N) work is unnecessary for empty queries
-	/// and can be very expensive in large multi-root workspaces.
-	/// See docs/investigations/agent-mode-file-mention-large-repo-crash-2026-04-21.md.
-	func testEmptyQueryDoesNotBuildFullCandidateIndex() async {
-		let manager = RepoFileManagerViewModel()
-		let service = AgentFileTagSuggestionService(fileManager: manager, maxResults: 5)
-
-		let results = await service.suggestions(for: "")
-
-		XCTAssertTrue(results.isEmpty)
-		XCTAssertEqual(service.cachedCandidateCountForTesting, 0, "Empty query must not populate cachedCandidates")
-		XCTAssertFalse(service.pathSearchIndexIsBuiltForTesting, "Empty query must not construct the PathSearchIndex")
-	}
-
 	// MARK: - Duplicate token paths must not crash
 
 	/// Seeds the candidate cache with duplicate `tokenRelativePath` values

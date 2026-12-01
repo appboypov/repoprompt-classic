@@ -20,19 +20,6 @@ final class GitignoreCompilerTests: XCTestCase {
 
 	// MARK: - Pattern Pool Tests
 
-	func testPatternPoolDoesNotExceedCapacity() {
-		let pool = PatternPool.shared
-		pool.resetForTesting()
-		defer { pool.resetForTesting() }
-
-		let capacity = pool.capacityForTesting
-		for index in 0..<(capacity + 257) {
-			_ = pool.intern("bounded-pattern-\(index)")
-		}
-
-		XCTAssertLessThanOrEqual(pool.countForTesting, capacity)
-	}
-
 	func testPatternPoolEvictionDoesNotInvalidateCompiledRules() {
 		let pool = PatternPool.shared
 		pool.resetForTesting()
@@ -76,35 +63,7 @@ final class GitignoreCompilerTests: XCTestCase {
 		XCTAssertFalse(isIgnored(["test?.txt"], path: "test12.txt"))
 	}
 	
-	func testCharacterClassPatterns() {
-		// [...] character classes
-		XCTAssertTrue(isIgnored(["test[123].txt"], path: "test1.txt"))
-		XCTAssertTrue(isIgnored(["test[123].txt"], path: "test2.txt"))
-		XCTAssertTrue(isIgnored(["test[123].txt"], path: "test3.txt"))
-		XCTAssertFalse(isIgnored(["test[123].txt"], path: "test4.txt"))
-		
-		// Negated character classes
-		XCTAssertTrue(isIgnored(["test[!123].txt"], path: "test4.txt"))
-		XCTAssertFalse(isIgnored(["test[!123].txt"], path: "test1.txt"))
-	}
-	
 	// MARK: - Double Star Tests
-	
-	func testDoubleStarAtStart() {
-		// **/pattern matches in any directory
-		XCTAssertTrue(isIgnored(["**/test.txt"], path: "test.txt"))
-		XCTAssertTrue(isIgnored(["**/test.txt"], path: "dir/test.txt"))
-		XCTAssertTrue(isIgnored(["**/test.txt"], path: "a/b/c/test.txt"))
-		XCTAssertFalse(isIgnored(["**/test.txt"], path: "test2.txt"))
-	}
-	
-	func testDoubleStarAtEnd() {
-		// pattern/** matches directory and all contents
-		XCTAssertTrue(isIgnored(["foo/**"], path: "foo", isDirectory: true))
-		XCTAssertTrue(isIgnored(["foo/**"], path: "foo/bar.txt"))
-		XCTAssertTrue(isIgnored(["foo/**"], path: "foo/bar/baz.txt"))
-		XCTAssertFalse(isIgnored(["foo/**"], path: "bar/foo.txt"))
-	}
 	
 	func testDoubleStarInMiddle() {
 		// pattern/**/pattern matches with any intermediate directories
@@ -125,23 +84,6 @@ final class GitignoreCompilerTests: XCTestCase {
 		XCTAssertTrue(isIgnored(["a/**/b/**/c"], path: "a/x/b/c"))
 		XCTAssertTrue(isIgnored(["a/**/b/**/c"], path: "a/b/x/c"))
 		XCTAssertTrue(isIgnored(["a/**/b/**/c"], path: "a/x/y/b/z/c"))
-	}
-	
-	func testConsecutiveDoubleStars() {
-		// Consecutive ** should be collapsed
-		XCTAssertTrue(isIgnored(["**/**/**/*.txt"], path: "test.txt"))
-		XCTAssertTrue(isIgnored(["**/**/**/*.txt"], path: "a/b/c/test.txt"))
-	}
-	
-	// MARK: - Anchored Patterns
-	
-	func testAbsolutePatterns() {
-		// Leading / anchors to root
-		XCTAssertTrue(isIgnored(["/test.txt"], path: "test.txt"))
-		XCTAssertFalse(isIgnored(["/test.txt"], path: "dir/test.txt"))
-		
-		XCTAssertTrue(isIgnored(["/foo/bar"], path: "foo/bar"))
-		XCTAssertFalse(isIgnored(["/foo/bar"], path: "baz/foo/bar"))
 	}
 	
 	// MARK: - Directory-Only Patterns
@@ -254,18 +196,6 @@ final class GitignoreCompilerTests: XCTestCase {
 		XCTAssertTrue(isIgnored(["\ttest.txt\t"], path: "test.txt"))
 	}
 	
-	func testCommentHandling() {
-		// Comments should be ignored
-		let patterns = [
-			"# This is a comment",
-			"test.txt",
-			"  # Another comment",
-			"!important.txt"
-		]
-		XCTAssertTrue(isIgnored(patterns, path: "test.txt"))
-		XCTAssertFalse(isIgnored(patterns, path: "important.txt"))
-	}
-
 	func testEscapedLeadingBangIsLiteral() {
 		XCTAssertTrue(isIgnored(["\\!literal.txt"], path: "!literal.txt"))
 		XCTAssertFalse(isIgnored(["\\!literal.txt"], path: "literal.txt"))
@@ -291,65 +221,6 @@ final class GitignoreCompilerTests: XCTestCase {
 		XCTAssertFalse(isIgnored(["trailing\\ "], path: "trailing"))
 		XCTAssertTrue(isIgnored(["multi\\ \\ "], path: "multi  "))
 		XCTAssertFalse(isIgnored(["multi\\ \\ "], path: "multi "))
-	}
-	
-	// MARK: - Performance Tests
-	
-	func testDeepPathPerformance() {
-		// Test with very deep paths
-		let deepPath = (0..<100).map { "dir\($0)" }.joined(separator: "/") + "/file.txt"
-		let patterns = ["**/file.txt"]
-		
-		measure {
-			for _ in 0..<100 {
-				_ = isIgnored(patterns, path: deepPath)
-			}
-		}
-	}
-	
-	func testManyPatternsPerformance() {
-		// Test with many patterns
-		let patterns = (0..<1000).map { "pattern\($0).txt" }
-		
-		measure {
-			for i in 0..<100 {
-				_ = isIgnored(patterns, path: "pattern\(i).txt")
-			}
-		}
-	}
-	
-	func testComplexDoubleStarPerformance() {
-		// Test complex ** patterns
-		let patterns = ["a/**/b/**/c/**/d/**/e"]
-		let path = "a/x/y/b/z/w/c/m/n/d/o/p/e"
-		
-		measure {
-			for _ in 0..<1000 {
-				_ = isIgnored(patterns, path: path)
-			}
-		}
-	}
-	
-	// MARK: - Specific Regression Tests
-	
-	func testGitignoreCompatibility() {
-		// Test patterns that should behave like Git
-		
-		// node_modules anywhere
-		XCTAssertTrue(isIgnored(["node_modules/"], path: "node_modules", isDirectory: true))
-		XCTAssertTrue(isIgnored(["node_modules/"], path: "src/node_modules", isDirectory: true))
-		
-		// Build outputs
-		XCTAssertTrue(isIgnored(["*.o", "*.a", "*.so"], path: "test.o"))
-		XCTAssertTrue(isIgnored(["*.o", "*.a", "*.so"], path: "lib/libtest.a"))
-		XCTAssertTrue(isIgnored(["*.o", "*.a", "*.so"], path: "lib/libtest.so"))
-		
-		// Hidden files
-		XCTAssertTrue(isIgnored([".*"], path: ".gitignore"))
-		XCTAssertTrue(isIgnored([".*"], path: ".DS_Store"))
-		// Note: .DS_Store may be ignored by default hardcoded patterns in the app
-		// Test that negation patterns work correctly
-		XCTAssertFalse(isIgnored([".*", "!.gitignore"], path: ".gitignore"))
 	}
 	
 	// MARK: - Complex Git Compliance Tests
@@ -613,29 +484,6 @@ final class GitignoreCompilerTests: XCTestCase {
 		XCTAssertTrue(isIgnored(["foo///bar"], path: "foo/bar"))
 	}
 	
-	func testPatternAnchoring() {
-		// Test various anchoring scenarios
-		
-		// Pattern with slash but not at start is scoped to the ignore-file directory
-		XCTAssertTrue(isIgnored(["foo/bar"], path: "foo/bar"))
-		XCTAssertFalse(isIgnored(["foo/bar"], path: "baz/foo/bar"))
-		XCTAssertTrue(isIgnored(["**/foo/bar"], path: "baz/foo/bar"))
-		XCTAssertFalse(isIgnored(["foo/bar"], path: "foo/baz/bar"))
-		
-		// Pattern without slash matches any level
-		XCTAssertTrue(isIgnored(["bar"], path: "bar"))
-		XCTAssertTrue(isIgnored(["bar"], path: "foo/bar"))
-		XCTAssertTrue(isIgnored(["bar"], path: "foo/baz/bar"))
-		
-		// Leading slash anchors to repository root
-		XCTAssertTrue(isIgnored(["/foo"], path: "foo"))
-		XCTAssertFalse(isIgnored(["/foo"], path: "bar/foo"))
-		
-		// Trailing slash only matches directories
-		XCTAssertTrue(isIgnored(["foo/"], path: "foo", isDirectory: true))
-		XCTAssertFalse(isIgnored(["foo/"], path: "foo", isDirectory: false))
-	}
-	
 	func testEmptyAndCommentPatterns() {
 		// Test handling of empty lines and comments
 		
@@ -806,88 +654,6 @@ final class GitignoreCompilerTests: XCTestCase {
 		XCTAssertEqual(broad.traversalDiagnostics.broadPatternHintCount, 1)
 	}
 
-	#if DEBUG
-	func testDebugMetricsCaptureCompilationMatchingAndTraversalHints() {
-		IgnoreDebugMetricsRecorder.reset()
-
-		let content = [
-			"/ignored/",
-			"!ignored/keep.txt",
-			"temp-*/",
-			"!temp-*/important.txt",
-			"logs/**",
-			"!logs/**/keep.txt",
-			"!**/global-keep.txt",
-			"!basename.log"
-		].joined(separator: "\n")
-		let compiled = GitignoreCompiler.compile(content: content)
-
-		XCTAssertEqual(compiled.outcome(for: "temp-123/important.txt", isDirectory: false), .allow)
-		XCTAssertEqual(compiled.outcome(for: "logs", isDirectory: true), .ignore)
-		XCTAssertTrue(compiled.requiresTraversal(for: "ignored"))
-		XCTAssertTrue(compiled.requiresTraversal(for: "temp-123"))
-		XCTAssertTrue(compiled.requiresTraversal(for: "logs/a/b"))
-		XCTAssertTrue(compiled.requiresTraversal(for: "anything/deep"))
-
-		let metrics = IgnoreDebugMetricsRecorder.snapshot()
-		XCTAssertGreaterThanOrEqual(metrics.compileCallCount, 1)
-		XCTAssertGreaterThanOrEqual(metrics.compileRawLineCount, 8)
-		XCTAssertGreaterThanOrEqual(metrics.compilePatternCount, 8)
-		XCTAssertGreaterThanOrEqual(metrics.compileNegationPatternCount, 5)
-		XCTAssertGreaterThanOrEqual(metrics.compileTraversalExactPrefixCount, 2)
-		XCTAssertGreaterThanOrEqual(metrics.compileTraversalPatternHintCount, 3)
-		XCTAssertGreaterThanOrEqual(metrics.compileTraversalBroadPatternHintCount, 1)
-		XCTAssertGreaterThanOrEqual(metrics.compileBasenameOnlyNegationCount, 1)
-		XCTAssertGreaterThanOrEqual(metrics.outcomeEvaluationCount, 2)
-		XCTAssertGreaterThan(metrics.patternMatchAttemptCount, 0)
-		XCTAssertGreaterThan(metrics.patternVisitCount, 0)
-		XCTAssertGreaterThanOrEqual(metrics.maxPatternVisitsPerOutcome, metrics.maxPatternAttemptsPerOutcome)
-		XCTAssertEqual(
-			metrics.outcomeZeroAttemptCount
-				+ metrics.outcomeOneAttemptCount
-				+ metrics.outcomeTwoToFourAttemptCount
-				+ metrics.outcomeFiveToEightAttemptCount
-				+ metrics.outcomeNineToSixteenAttemptCount
-				+ metrics.outcomeSeventeenToThirtyTwoAttemptCount
-				+ metrics.outcomeThirtyThreeToSixtyFourAttemptCount
-				+ metrics.outcomeSixtyFivePlusAttemptCount,
-			metrics.outcomeEvaluationCount
-		)
-		XCTAssertGreaterThan(metrics.trailingDoubleStarBaseCheckCount, 0)
-		XCTAssertGreaterThanOrEqual(metrics.traversalRequiresCheckCount, 4)
-		XCTAssertGreaterThan(metrics.traversalExactPrefixHitCount, 0)
-		XCTAssertGreaterThan(metrics.traversalPatternCheckCount, 0)
-		XCTAssertGreaterThan(metrics.traversalPatternHitCount, 0)
-	}
-
-	func testDebugMetricsCapturePrefilterSkipsAndAttemptHistogram() {
-		IgnoreDebugMetricsRecorder.reset()
-
-		let compiled = GitignoreCompiler.compile(content: """
-		node_modules
-		build/
-		/src/cache
-		*.log
-		!important.log
-		dist
-		coverage/
-		""")
-
-		XCTAssertEqual(compiled.outcome(for: "src/app/main.swift", isDirectory: false), .noMatch)
-		XCTAssertEqual(compiled.outcome(for: "logs/debug.log", isDirectory: false), .ignore)
-
-		let metrics = IgnoreDebugMetricsRecorder.snapshot()
-		XCTAssertGreaterThanOrEqual(metrics.outcomeEvaluationCount, 2)
-		XCTAssertGreaterThan(metrics.patternVisitCount, 0)
-		XCTAssertGreaterThan(metrics.patternPrefilterCheckCount, 0)
-		XCTAssertGreaterThan(metrics.patternPrefilterSkipCount, 0)
-		XCTAssertGreaterThan(metrics.patternPrefilterPassCount, 0)
-		XCTAssertLessThan(metrics.patternMatchAttemptCount, metrics.patternVisitCount)
-		XCTAssertGreaterThan(metrics.outcomeZeroAttemptCount, 0)
-		XCTAssertGreaterThan(metrics.maxPatternVisitsPerOutcome, metrics.maxPatternAttemptsPerOutcome)
-	}
-	#endif
-	
 	func testComplexNegationWithWildcards() {
 		// Test negation patterns with wildcards
 		

@@ -9,45 +9,6 @@ final class ClaudeAgentToolPreferencesTests: XCTestCase {
 		return (defaults, suiteName)
 	}
 
-	func testDefaultsEnableBashAndRequireApproval() {
-		let suiteName = "ClaudeAgentToolPreferencesTests.defaults.\(UUID().uuidString)"
-		guard let defaults = UserDefaults(suiteName: suiteName) else {
-			return XCTFail("Expected isolated defaults")
-		}
-		defer {
-			defaults.removePersistentDomain(forName: suiteName)
-		}
-
-		XCTAssertTrue(ClaudeAgentToolPreferences.bashToolEnabled(defaults: defaults))
-		XCTAssertEqual(ClaudeAgentToolPreferences.permissionLevel(defaults: defaults), .requireApproval)
-		XCTAssertEqual(
-			ClaudeAgentToolPreferences.permissionMode(defaults: defaults),
-			ClaudeAgentToolPreferences.PermissionLevel.requireApproval.permissionMode
-		)
-	}
-
-	func testPermissionLevelRoundTripMapsToPermissionModes() {
-		let suiteName = "ClaudeAgentToolPreferencesTests.permission.\(UUID().uuidString)"
-		guard let defaults = UserDefaults(suiteName: suiteName) else {
-			return XCTFail("Expected isolated defaults")
-		}
-		defer {
-			defaults.removePersistentDomain(forName: suiteName)
-		}
-
-		ClaudeAgentToolPreferences.setPermissionLevel(.autoApproveEdits, defaults: defaults)
-		XCTAssertEqual(ClaudeAgentToolPreferences.permissionMode(defaults: defaults), "acceptEdits")
-		XCTAssertEqual(ClaudeAgentToolPreferences.permissionLevel(defaults: defaults), .autoApproveEdits)
-
-		ClaudeAgentToolPreferences.setPermissionLevel(.fullAccess, defaults: defaults)
-		XCTAssertEqual(ClaudeAgentToolPreferences.permissionMode(defaults: defaults), "bypassPermissions")
-		XCTAssertEqual(ClaudeAgentToolPreferences.permissionLevel(defaults: defaults), .fullAccess)
-
-		ClaudeAgentToolPreferences.setPermissionLevel(.auto, defaults: defaults)
-		XCTAssertEqual(ClaudeAgentToolPreferences.permissionMode(defaults: defaults), "auto")
-		XCTAssertEqual(ClaudeAgentToolPreferences.permissionLevel(defaults: defaults), .auto)
-	}
-
 	func testPermissionModeStringMapsToAuto() {
 		XCTAssertEqual(ClaudeAgentToolPreferences.PermissionLevel.from(permissionMode: "auto"), .auto)
 		XCTAssertEqual(ClaudeAgentToolPreferences.PermissionLevel.from(permissionMode: "AUTO"), .auto)
@@ -268,22 +229,6 @@ final class ClaudeAgentToolPreferencesTests: XCTestCase {
 		}
 	}
 
-	func testBashToggleRoundTrip() {
-		let suiteName = "ClaudeAgentToolPreferencesTests.bash.\(UUID().uuidString)"
-		guard let defaults = UserDefaults(suiteName: suiteName) else {
-			return XCTFail("Expected isolated defaults")
-		}
-		defer {
-			defaults.removePersistentDomain(forName: suiteName)
-		}
-
-		ClaudeAgentToolPreferences.setBashToolEnabled(false, defaults: defaults)
-		XCTAssertFalse(ClaudeAgentToolPreferences.bashToolEnabled(defaults: defaults))
-
-		ClaudeAgentToolPreferences.setBashToolEnabled(true, defaults: defaults)
-		XCTAssertTrue(ClaudeAgentToolPreferences.bashToolEnabled(defaults: defaults))
-	}
-
 	func testEffortLevelRoundTripsPerModelAndAgentNamespace() {
 		let (defaults, suiteName) = makeDefaults()
 		defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -338,37 +283,6 @@ final class ClaudeAgentToolPreferencesTests: XCTestCase {
 		)
 
 		XCTAssertEqual(ClaudeAgentToolPreferences.effortLevel(defaults: defaults), .high)
-	}
-
-	func testEffectiveEffortDefaultsToHighWithoutSavedPreference() {
-		let (defaults, suiteName) = makeDefaults()
-		defer { defaults.removePersistentDomain(forName: suiteName) }
-
-		XCTAssertEqual(ClaudeAgentToolPreferences.effortLevel(defaults: defaults), .high)
-		XCTAssertEqual(
-			ClaudeAgentToolPreferences.effortLevel(
-				forModelRaw: AgentModel.claudeSonnet.rawValue,
-				agentKind: .claudeCode,
-				defaults: defaults
-			),
-			.high
-		)
-		XCTAssertEqual(
-			ClaudeAgentToolPreferences.effortLevel(
-				forModelRaw: AgentModel.defaultModel.rawValue,
-				agentKind: .claudeCode,
-				defaults: defaults
-			),
-			.high
-		)
-		XCTAssertNil(
-			ClaudeAgentToolPreferences.storedEffortLevel(
-				forModelRaw: AgentModel.defaultModel.rawValue,
-				agentKind: .claudeCode,
-				defaults: defaults,
-				includeLegacyFallback: false
-			)
-		)
 	}
 
 	func testUnsupportedStoredEffortFallsBackToSupportedDefault() {

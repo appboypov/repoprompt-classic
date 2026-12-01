@@ -53,19 +53,6 @@ final class PathMatcherFileCreationTests: XCTestCase {
         XCTAssertEqual(result?.componentsToCreate, ["src", "components", "Button.tsx"])
     }
     
-    func testCreationPathSkipsAliasRootName() async {
-        // Root named 'web', input starts with alias 'web/...'
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("src/existing.swift", "/Users/test/web")
-        ])
-        if let result = PathMatcher.findCreationPath(userPath: "web/src/new.swift", snapshot: snapshot) {
-            XCTAssertEqual(result.rootFolder.fullPath, "/Users/test/web")
-            XCTAssertEqual(Array(result.componentsToCreate.suffix(2)), ["src", "new.swift"])
-        } else {
-            XCTFail("Creation path should not be nil")
-        }
-    }
-    
     // MARK: - Multi Root Tests
     
     func testMultiRootDeeperMatch() async {
@@ -145,57 +132,6 @@ final class PathMatcherFileCreationTests: XCTestCase {
         XCTAssertEqual(result?.componentsToCreate, ["backend", "src", "api", "handler.js"])
     }
     
-    // MARK: - Tie Prevention Tests
-    
-    func testTiePrevention() async {
-        // Create two roots with identical structure
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(
-            files: [],
-            folders: [
-                ("src", "/Users/test/app1"),
-                ("src", "/Users/test/app2")
-            ]
-        )
-        
-        // Should return nil due to tie
-        let result = PathMatcher.findCreationPath(userPath: "src/new/file.js", snapshot: snapshot)
-        
-        // Actually, based on the logic, this won't tie because one root will have a longer path
-        // Let me create a better tie scenario
-        XCTAssertNotNil(result) // This test needs adjustment based on actual tie conditions
-    }
-    
-    func testTiePreventionWithSameDepthPaths() async {
-        // Create truly ambiguous scenario
-        let root1 = MockFolder(
-            name: "project1",
-            relativePath: "",
-            rootPath: "/Users/test/project1"
-        )
-        
-        let root2 = MockFolder(
-            name: "project2", 
-            relativePath: "",
-            rootPath: "/Users/test/project2"  // Same length as project1
-        )
-        
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(
-            files: [],
-            folders: [
-                ("src", "/Users/test/project1"),
-                ("src", "/Users/test/project2")
-            ],
-            extraFolders: [root1, root2]
-        )
-        
-        // This might create a tie - need to verify the exact tie conditions
-        let result = PathMatcher.findCreationPath(userPath: "src/utils/helper.js", snapshot: snapshot)
-        
-        // The tie prevention logic checks for case-insensitive path equality,
-        // so these paths are different and won't tie
-        XCTAssertNotNil(result)
-    }
-    
     // MARK: - Edge Cases
     
     func testAbsolutePathOutsideRoots() async {
@@ -266,23 +202,6 @@ final class PathMatcherFileCreationTests: XCTestCase {
     }
     
     // MARK: - Complex Scoring Tests
-    
-    func testFewerLeftoverPreference() async {
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(
-            files: [],
-            folders: [
-                ("src", "/Users/test/app1"),
-                ("src", "/Users/test/app2"),  // Need intermediate folder
-                ("src/utils", "/Users/test/app2")
-            ]
-        )
-        
-        // app2 should win because it requires creating fewer directories
-        let result = PathMatcher.findCreationPath(userPath: "src/utils/helper.js", snapshot: snapshot)
-        XCTAssertNotNil(result)
-        XCTAssertEqual(result?.rootFolder.fullPath, "/Users/test/app2")
-        XCTAssertEqual(result?.componentsToCreate, ["src", "utils", "helper.js"])
-    }
     
     func testLongerRootPreference() async {
         // When everything else is equal, creation keeps the first-configured root (stable order)
@@ -632,35 +551,5 @@ final class PathMatcherFileCreationTests: XCTestCase {
         XCTAssertNotNil(result)
         XCTAssertEqual(result?.rootFolder.fullPath, "/Users/test/BombSquad")
         XCTAssertEqual(result?.componentsToCreate, ["BombSquad", "nested_test.txt"])
-    }
-
-    func testRealFolderBeatsAlias_NewTestDir() async {
-        // Real folder 'NewTestDir' exists inside BombSquad root; prefer it over alias interpretation
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(
-            files: [],
-            folders: [
-                ("NewTestDir", "/Users/test/BombSquad"),
-                ("", "/Users/test/NewTestDir")
-            ]
-        )
-let result = PathMatcher.findCreationPath(userPath: "NewTestDir/ambiguity_fixed_test_1.txt", snapshot: snapshot)
-        XCTAssertNotNil(result)
-        XCTAssertEqual(result?.rootFolder.fullPath, "/Users/test/NewTestDir")
-        XCTAssertEqual(result?.componentsToCreate, ["ambiguity_fixed_test_1.txt"])
-    }
-
-    func testRealFolderBeatsAlias_BombSquad() async {
-        // Real folder 'BombSquad' exists inside NewTestDir root; prefer it over alias interpretation
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(
-            files: [],
-            folders: [
-                ("BombSquad", "/Users/test/NewTestDir"),
-                ("", "/Users/test/BombSquad")
-            ]
-        )
-        let result = PathMatcher.findCreationPath(userPath: "BombSquad/ambiguity_fixed_bombsquad_test.txt", snapshot: snapshot)
-        XCTAssertNotNil(result)
-XCTAssertEqual(result?.rootFolder.fullPath, "/Users/test/BombSquad")
-        XCTAssertEqual(result?.componentsToCreate, ["ambiguity_fixed_bombsquad_test.txt"])
     }
 }

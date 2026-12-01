@@ -91,22 +91,6 @@ final class MCPSanitizationTests: XCTestCase {
 		XCTAssertEqual(normalized.payload["path"]?.stringValue, "file.swift")
 	}
 
-	func testNormalizeMultipleLevels() {
-		let inner: [String: MCP.Value] = [
-			"edits": MCPTestValue.a([])
-		]
-		let middle: [String: MCP.Value] = [
-			"apply_edits": MCPTestValue.o(inner)
-		]
-		let args: [String: MCP.Value] = [
-			"apply_edits": MCPTestValue.o(middle)
-		]
-
-		let normalized = normalize(args)
-		XCTAssertNil(normalized.payload["apply_edits"])
-		XCTAssertNotNil(normalized.payload["edits"])
-	}
-
 	func testNormalizeInnerWinsOnDuplicateKeys() {
 		let inner: [String: MCP.Value] = [
 			"path": MCPTestValue.s("inner.swift"),

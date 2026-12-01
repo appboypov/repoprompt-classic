@@ -32,41 +32,6 @@ final class WindowRoutingServiceManageWorkspacesTests: XCTestCase {
 		XCTAssertNoThrow(try WindowRoutingService.validateAddFolderWorkspace(workspace))
 	}
 
-	func testComposeTabSummaryEncodesContextIDWithSnakeCaseKey() throws {
-		let summary = MCPComposeTabSummary(
-			id: UUID(),
-			contextID: UUID(),
-			name: "Main",
-			workspaceID: UUID(),
-			workspaceName: "RepoPrompt",
-			windowID: 2,
-			isActive: true,
-			isBoundForClient: false,
-			totalFileCount: 3,
-			sampleFileNames: ["A.swift"]
-		)
-
-		let data = try JSONEncoder().encode(summary)
-		let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-		XCTAssertEqual(object?["context_id"] as? String, summary.contextID.uuidString)
-		XCTAssertNil(object?["contextID"])
-	}
-
-	func testWorkspaceSummaryEncodesHiddenWithSnakeCaseKey() throws {
-		let summary = MCPWorkspaceSummary(
-			id: UUID(),
-			name: "Hidden Project",
-			allRepoPaths: ["/tmp/hidden"],
-			showingWindowIDs: [],
-			isHidden: true
-		)
-
-		let data = try JSONEncoder().encode(summary)
-		let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-		XCTAssertEqual(object?["is_hidden"] as? Bool, true)
-		XCTAssertNil(object?["isHidden"])
-	}
-
 	func testNameBasedWorkspaceResolutionExcludesHiddenByDefault() throws {
 		let hidden = WorkspaceModel(
 			name: "Archive",

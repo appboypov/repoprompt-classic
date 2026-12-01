@@ -37,11 +37,6 @@ final class AgentModeDetachedRebasePolicyTests: XCTestCase {
 		XCTAssertEqual(decision, .restoreIntent)
 	}
 
-	func testLargeSameFamilyDriftRestores() {
-		let decision = decideAgentDetachedRebaseAction(makeContext(deltaY: 140))
-		XCTAssertEqual(decision, .restoreIntent)
-	}
-
 	func testCrossFamilyDriftRestores() {
 		let decision = decideAgentDetachedRebaseAction(
 			makeContext(

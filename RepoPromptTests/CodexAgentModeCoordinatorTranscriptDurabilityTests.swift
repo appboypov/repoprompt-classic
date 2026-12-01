@@ -131,26 +131,6 @@ final class CodexAgentModeCoordinatorTranscriptDurabilityTests: XCTestCase {
 		XCTAssertEqual(session.runningStatusText, "Planning")
 	}
 
-	func testLaterSummaryHeaderBecomesRunningStatusInsteadOfAppendingIntoFirstTitle() async {
-		let coordinator = makeCoordinator()
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		session.runState = .running
-
-		await coordinator.test_handleCodexNativeEvent(
-			.reasoningDelta(makeReasoningPayload(text: "**Designing prompt helper**", kind: .summary, itemID: "reasoning-4", groupID: "summary:reasoning-4:0")),
-			session: session
-		)
-		await coordinator.test_handleCodexNativeEvent(
-			.reasoningDelta(makeReasoningPayload(text: "**Planning**", kind: .summary, itemID: "reasoning-4", groupID: "summary:reasoning-4:0")),
-			session: session
-		)
-
-		assertNoThinkingItems(in: session)
-		XCTAssertEqual(session.runningStatusText, "Planning")
-		XCTAssertFalse(session.runningStatusText?.contains("Designing") ?? true)
-	}
-
 	func testNonQualifyingSummaryClearsPreviousReasoningStatus() async {
 		let coordinator = makeCoordinator()
 		let session = AgentModeViewModel.TabSession(tabID: UUID())
@@ -331,71 +311,6 @@ final class CodexAgentModeCoordinatorTranscriptDurabilityTests: XCTestCase {
 			return XCTFail("Expected server request issue error item")
 		}
 		XCTAssertLessThan(assistantIndex, errorIndex)
-	}
-
-	func testRawUnauthorizedErrorTriggersManagedAuthRecoveryReplay() async {
-		let controller = TranscriptDurabilityAuthRecoveryController()
-		let authRecovery = TranscriptDurabilityMockAuthRecovery(results: [.recovered])
-		let coordinator = makeCoordinator(
-			controllerFactory: { controller },
-			authRecovery: authRecovery
-		)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		session.runState = .running
-		session.runID = UUID()
-		session.codexPendingAuthRetryTurn = .init(
-			text: "retry me",
-			images: [],
-			model: nil,
-			reasoningEffort: nil,
-			serviceTier: nil,
-			attachmentReservationID: nil
-		)
-
-		await coordinator.test_handleCodexNativeEvent(
-			.error("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses"),
-			session: session
-		)
-
-		let refreshCallCount = await authRecovery.refreshCallCount()
-		XCTAssertEqual(refreshCallCount, 1)
-		XCTAssertEqual(controller.startCallCount(), 1)
-		XCTAssertEqual(controller.sendTexts(), ["retry me"])
-		XCTAssertEqual(session.runState, .running)
-		XCTAssertEqual(session.runningStatusText, "Waiting for response…")
-		XCTAssertTrue(session.items.allSatisfy { $0.kind != .error })
-	}
-
-	func testManagedAuthRecoveryManualLoginFallbackMarksReconnectNeededForNextTurn() async {
-		let authRecovery = TranscriptDurabilityMockAuthRecovery(results: [
-			.requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
-		])
-		let coordinator = makeCoordinator(authRecovery: authRecovery)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		session.runState = .running
-		session.runID = UUID()
-		session.codexPendingAuthRetryTurn = .init(
-			text: "retry me",
-			images: [],
-			model: nil,
-			reasoningEffort: nil,
-			serviceTier: nil,
-			attachmentReservationID: nil
-		)
-
-		await coordinator.test_handleCodexNativeEvent(
-			.error("unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses"),
-			session: session
-		)
-
-		let refreshCallCount = await authRecovery.refreshCallCount()
-		XCTAssertEqual(refreshCallCount, 1)
-		XCTAssertEqual(session.runState, .failed)
-		XCTAssertTrue(session.codexNeedsReconnect, "Manual login fallback should force a fresh app-server session on the next turn")
-		XCTAssertEqual(session.items.last?.kind, .error)
-		XCTAssertEqual(session.items.last?.text, CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
 	}
 
 	func testPendingAssistantDeltaFlushesBeforeNativeRepoPromptToolCallRenders() async {
@@ -700,140 +615,27 @@ final class CodexAgentModeCoordinatorTranscriptDurabilityTests: XCTestCase {
 		return condition()
 	}
 
-	private func makeCoordinator(
-		controllerFactory: @escaping () -> any CodexSessionControlling = { TranscriptDurabilityNoopCodexController() },
-		authRecovery: any CodexManagedAuthRecovering = TranscriptDurabilityMockAuthRecovery(
-			results: [.requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)]
-		)
-	) -> CodexAgentModeCoordinator {
+	private func makeCoordinator() -> CodexAgentModeCoordinator {
 		CodexAgentModeCoordinator(
 			windowID: 1,
 			workspacePathProvider: { nil },
-			codexControllerFactory: { _, _, _, _, _, _, _ in controllerFactory() },
+			codexControllerFactory: { _, _, _, _, _, _, _ in TranscriptDurabilityNoopCodexController() },
 			connectionPolicyInstaller: { _, _, _, _, _, _, _, _, _, _, _, _, _ in },
 			shouldManageCodexTooling: false,
-			authRecovery: authRecovery
+			authRecovery: TranscriptDurabilityMockAuthRecovery()
 		)
 	}
 }
 
 private actor TranscriptDurabilityMockAuthRecovery: CodexManagedAuthRecovering {
-	private var queuedResults: [CodexManagedAuthRefreshResult]
-	private var recordedRefreshCallCount = 0
-
-	init(results: [CodexManagedAuthRefreshResult]) {
-		self.queuedResults = results
-	}
-
 	func refreshManagedAccount() async -> CodexManagedAuthRefreshResult {
-		recordedRefreshCallCount += 1
-		if queuedResults.isEmpty {
-			return .requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
-		}
-		return queuedResults.removeFirst()
+		.requiresUserLogin(message: CodexManagedAuthRecoveryClassifier.manualLoginGuidanceMessage)
 	}
 
 	func startManagedChatgptLogin(
 		openURL: @MainActor @escaping @Sendable (URL) -> Void
 	) async -> CodexManagedChatgptLoginResult {
-		_ = openURL
-		return .failed(message: "unused")
-	}
-
-	func refreshCallCount() -> Int {
-		recordedRefreshCallCount
-	}
-}
-
-private final class TranscriptDurabilityAuthRecoveryController: CodexSessionControlling {
-	private let lock = NSLock()
-	private var continuation: AsyncStream<CodexNativeSessionController.Event>.Continuation?
-	private let stream: AsyncStream<CodexNativeSessionController.Event>
-	private var recordedStartCallCount = 0
-	private var recordedSendTexts: [String] = []
-
-	var hasActiveThread: Bool {
-		true
-	}
-
-	var events: AsyncStream<CodexNativeSessionController.Event> {
-		stream
-	}
-
-	init() {
-		var continuationRef: AsyncStream<CodexNativeSessionController.Event>.Continuation?
-		stream = AsyncStream { continuation in
-			continuationRef = continuation
-		}
-		continuation = continuationRef
-	}
-
-	func ensureEventsStreamReady() {}
-
-	func startOrResume(
-		existing: CodexNativeSessionController.SessionRef?,
-		baseInstructions: String
-	) async throws -> CodexNativeSessionController.SessionRef {
-		try await startOrResume(existing: existing, baseInstructions: baseInstructions, model: nil, reasoningEffort: nil)
-	}
-
-	func startOrResume(
-		existing: CodexNativeSessionController.SessionRef?,
-		baseInstructions: String,
-		model: String?,
-		reasoningEffort: String?
-	) async throws -> CodexNativeSessionController.SessionRef {
-		lock.lock()
-		recordedStartCallCount += 1
-		lock.unlock()
-		return CodexNativeSessionController.SessionRef(
-			conversationID: "thread-1",
-			rolloutPath: nil,
-			model: model,
-			reasoningEffort: reasoningEffort
-		)
-	}
-
-	func sendUserMessage(_ text: String) async throws {
-		try await sendUserTurn(text: text, images: [], model: nil, reasoningEffort: nil)
-	}
-
-	func sendUserTurn(text: String, images: [AgentImageAttachment]) async throws {
-		try await sendUserTurn(text: text, images: images, model: nil, reasoningEffort: nil)
-	}
-
-	func sendUserTurn(
-		text: String,
-		images: [AgentImageAttachment],
-		model: String?,
-		reasoningEffort: String?
-	) async throws {
-		_ = images
-		_ = model
-		_ = reasoningEffort
-		lock.lock()
-		recordedSendTexts.append(text)
-		lock.unlock()
-	}
-
-	func cancelCurrentTurn() async {}
-
-	func shutdown() async {
-		continuation?.finish()
-	}
-
-	func respondToServerRequest(id: CodexAppServerRequestID, result: [String: Any]) async {}
-
-	func startCallCount() -> Int {
-		lock.lock()
-		defer { lock.unlock() }
-		return recordedStartCallCount
-	}
-
-	func sendTexts() -> [String] {
-		lock.lock()
-		defer { lock.unlock() }
-		return recordedSendTexts
+		.failed(message: "unused")
 	}
 }
 

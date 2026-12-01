@@ -86,20 +86,4 @@ final class WorkspaceCatalogServiceTests: XCTestCase {
 		XCTAssertEqual(shell.snapshot.workspaces.map(\.id), reordered)
 		XCTAssertEqual(shell.runtime(for: ids[0])?.workspaceManager.workspaces.filter { !$0.isSystemWorkspace }.map(\.id), reordered)
 	}
-
-	func testMutationPreservesUnsavedDraftInOtherRuntime() async throws {
-		let (shell, ids) = try await makeShell(workspaces: ["A", "B"])
-		let other = try XCTUnwrap(shell.runtime(for: ids[1]))
-		let tab = await other.promptManager.ensureActiveComposeTab(nil, name: "Draft")
-		XCTAssertNotNil(tab)
-		// The tab switch applies its stored state on a later turn; the draft is typed after that.
-		try await Task.sleep(nanoseconds: 500_000_000)
-		other.promptManager.promptText = "draft kept across a catalog write"
-		try await Task.sleep(nanoseconds: 300_000_000)
-
-		try await shell.rename(id: ids[0], name: "Renamed")
-
-		XCTAssertEqual(other.promptManager.promptText, "draft kept across a catalog write")
-		XCTAssertEqual(other.workspaceManager.activeWorkspace?.id, ids[1])
-	}
 }

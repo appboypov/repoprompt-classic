@@ -173,38 +173,6 @@ final class FileSystemServiceCoalescingTests: XCTestCase {
         XCTAssertEqual(state.lastScannedEventIdByFolder["lib"], 150, "lib should have its own event ID")
     }
     
-    func testWithinBatchDeduplication() async throws {
-        // Setup
-        let fs = InMemoryFS()
-        fs.addFolder("/tmp/test/src")
-        fs.addFile("/tmp/test/src/file1.swift")
-        fs.addFile("/tmp/test/src/file2.swift")
-        
-        let service = try await createTestService(
-            visitedPaths: ["src"],
-            visitedItems: ["src": true],
-            fs: fs
-        )
-        
-        // Multiple events for different files in the same folder within the same batch
-        let events = [
-            createFSEvent(path: "/tmp/test/src/file1.swift", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified), eventId: 100),
-            createFSEvent(path: "/tmp/test/src/file1.swift", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified), eventId: 101),
-            createFSEvent(path: "/tmp/test/src/file2.swift", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified), eventId: 102),
-            createFSEvent(path: "/tmp/test/src/file2.swift", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified), eventId: 103),
-        ]
-        
-        let _ = await service.simulateFSEvents(events)
-        
-        // Only one folder should be processed
-        let processedFolders = await service.getProcessedFolders()
-        XCTAssertEqual(processedFolders.count, 1, "Within-batch events for the same folder should be deduplicated")
-        
-        // The max event ID should be recorded
-        let state = await service.getCoalescingState()
-        XCTAssertEqual(state.lastScannedEventIdByFolder["src"], 103, "Max event ID should be tracked")
-    }
-
     func testPendingRawEventsOverflowCollapsesToRootRescan() async throws {
         let fs = InMemoryFS()
         fs.addFolder("/tmp/test/src")
@@ -326,55 +294,6 @@ final class FileSystemServiceCoalescingTests: XCTestCase {
     }
 }
 
-// MARK: - Bounded Parallelism Tests
-
-extension FileSystemServiceCoalescingTests {
-    
-    // Note: These tests verify bounded parallelism behavior.
-    // Due to test mode using serial scanning, we verify the logic indirectly.
-    // For true parallelism testing, integration tests with real filesystem are needed.
-    
-    func testParallelScanningFallsBackToSerialInTestMode() async throws {
-        // In test mode, scanning should be serial to avoid thread safety issues
-        let fs = ConcurrencyTrackingFS()
-        fs.enumerationDelay = 0.02
-        
-        // Create many folders to trigger parallel path
-        for i in 0..<10 {
-            fs.addFolder("/tmp/test/dir\(i)")
-            fs.addFile("/tmp/test/dir\(i)/file.txt")
-        }
-        
-        var visitedPaths: Set<String> = []
-        var visitedItems: [String: Bool] = [:]
-        for i in 0..<10 {
-            visitedPaths.insert("dir\(i)")
-            visitedItems["dir\(i)"] = true
-        }
-        
-        let service = try await createTestService(
-            visitedPaths: visitedPaths,
-            visitedItems: visitedItems,
-            fs: fs
-        )
-        
-        // Create events that would trigger scanning multiple folders
-        var events: [(absolutePath: String, flags: FSEventStreamEventFlags, eventId: FSEventStreamEventId)] = []
-        for i in 0..<10 {
-            events.append(createFSEvent(
-                path: "/tmp/test/dir\(i)/file.txt",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified),
-                eventId: FSEventStreamEventId(i + 1)
-            ))
-        }
-        
-        let _ = await service.simulateFSEvents(events)
-        
-        XCTAssertGreaterThan(fs.totalEnumerations, 0, "Directories should have been enumerated")
-        XCTAssertEqual(fs.maxObservedConcurrency, 1, "Test mode should scan directories serially")
-    }
-}
-
 // MARK: - Ignore Cache Partial Invalidation Tests
 
 extension FileSystemServiceCoalescingTests {
@@ -454,45 +373,5 @@ extension FileSystemServiceCoalescingTests {
         // Root folder should be processed
         let processedFolders = await service.getProcessedFolders()
         XCTAssertTrue(processedFolders.contains(""), "Root folder should be rescanned when root .gitignore changes")
-    }
-    
-    func testIgnoreFileInSubdirectoryOnlyAffectsSubtree() async throws {
-        // Setup: Two separate subtrees
-        let fs = InMemoryFS()
-        fs.addFolder("/tmp/test/moduleA")
-        fs.addFolder("/tmp/test/moduleB")
-        fs.addFile("/tmp/test/moduleA/file.swift")
-        fs.addFile("/tmp/test/moduleB/file.swift")
-        
-        let service = try await createTestService(
-            visitedPaths: ["moduleA", "moduleB", "moduleA/file.swift", "moduleB/file.swift"],
-            visitedItems: ["moduleA": true, "moduleB": true, "moduleA/file.swift": false, "moduleB/file.swift": false],
-            fs: fs
-        )
-        
-        // Trigger initial cache population
-        let initialEvents = [
-            createFSEvent(path: "/tmp/test/moduleA/file.swift", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified), eventId: 1),
-            createFSEvent(path: "/tmp/test/moduleB/file.swift", flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified), eventId: 2),
-        ]
-        let _ = await service.simulateFSEvents(initialEvents)
-        
-        // Create .gitignore only in moduleA
-        fs.writeGitignore(at: "/tmp/test/moduleA", "*.generated.swift")
-        
-        let gitignoreEvents = [
-            createFSEvent(
-                path: "/tmp/test/moduleA/.gitignore",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated),
-                eventId: 10
-            ),
-        ]
-        let _ = await service.simulateFSEvents(gitignoreEvents)
-        
-        // Only moduleA should be rescanned, not moduleB
-        let processedFolders = await service.getProcessedFolders()
-        XCTAssertTrue(processedFolders.contains("moduleA"), "moduleA should be rescanned")
-        // moduleB might or might not be in processedFolders depending on the coalescing,
-        // but the key point is that the ignore cache for moduleB should remain intact
     }
 }

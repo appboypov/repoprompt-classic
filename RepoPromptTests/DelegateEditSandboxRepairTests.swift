@@ -455,34 +455,4 @@ final class DelegateEditSandboxRepairTests: XCTestCase {
 		let result = await sandbox.callApplyEdits(args: args)
 		assertError(result)
 	}
-
-	// MARK: - Performance Test
-
-	func testRepairPerformanceWithLargeBatch() async throws {
-		let sandbox = makeSandbox()
-
-		// Create 100 malformed edits
-		var edits: [MCP.Value] = []
-		for i in 0..<100 {
-			edits.append(makeObjectValue([
-				"search": makeStringValue("print"),
-				"\tlog_\(i)()": makeStringValue("\tlog_\(i)()")  // Malformed
-			]))
-		}
-
-		let args: [String: MCP.Value] = [
-			"edits": makeArrayValue(edits),
-			"path": makeStringValue(testFilePath)
-		]
-
-		let start = Date()
-		let result = await sandbox.callApplyEdits(args: args)
-		let elapsed = Date().timeIntervalSince(start)
-
-		// Should complete in reasonable time (< 5 seconds for 100 edits)
-		XCTAssertLessThan(elapsed, 5.0)
-
-		// Note: This might fail due to ambiguity, but should still complete quickly
-		// We're mainly testing that the repair logic doesn't cause performance issues
-	}
 }

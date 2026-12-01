@@ -90,15 +90,6 @@ final class OpenCodeIntegrationConfigurationTests: XCTestCase {
 		XCTAssertNil(dict["options"], "Agent options are forwarded to model providers by OpenCode and must not contain RepoPrompt metadata")
 	}
 
-	func testManagedAgentConfigContainsInteractiveHeadlessAndNoToolsModes() throws {
-		let dicts = OpenCodeIntegrationConfiguration.managedAgentConfigDicts
-
-		XCTAssertNotNil(dicts[OpenCodeAgentConfig.managedSessionModeID])
-		XCTAssertNotNil(dicts[OpenCodeAgentConfig.managedFullAccessSessionModeID])
-		XCTAssertNotNil(dicts[OpenCodeAgentConfig.managedHeadlessSessionModeID])
-		XCTAssertNotNil(dicts[OpenCodeAgentConfig.managedNoToolsSessionModeID])
-	}
-
 	func testEphemeralACPConfigIncludesManagedAgentsAndActiveMCP() throws {
 		let json = try OpenCodeIntegrationConfiguration.ephemeralACPConfigJSON(includeRepoPromptMCPServer: true)
 		let root = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])

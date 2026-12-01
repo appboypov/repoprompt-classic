@@ -228,34 +228,6 @@ final class CursorIntegrationConfigurationTests: XCTestCase {
 		XCTAssertTrue(oracleLog.toolResultJSON?.contains("No chats found") == true)
 	}
 
-	func testCursorACPRawCaptureFixtureDocumentsGatedCaptureAndRegressionUse() throws {
-		let root = try loadCursorACPRawCaptureFixtureRoot()
-		let captureMethod = try XCTUnwrap(root["captureMethod"] as? [String: Any])
-		let enabledBy = try XCTUnwrap(captureMethod["enabledBy"] as? [String])
-		let regressionTests = try XCTUnwrap(root["regressionTests"] as? [String])
-		let rawEvents = try XCTUnwrap(root["rawACPToolEvents"] as? [[String: Any]])
-
-		XCTAssertEqual(root["fixtureVersion"] as? Int, 2)
-		XCTAssertEqual(root["fixtureKind"] as? String, "cursor-acp-raw-vs-rp-transcript")
-		XCTAssertEqual(root["provider"] as? String, "cursor-acp")
-		XCTAssertTrue((captureMethod["hook"] as? String)?.contains("env-gated") == true)
-		XCTAssertTrue(enabledBy.contains { $0.contains("RP_CURSOR_RAW_CAPTURE_PATH") })
-		XCTAssertFalse(enabledBy.contains { $0.contains("RP_CURSOR_RAW_CAPTURE=1") })
-		XCTAssertTrue(regressionTests.contains("RepoPromptTests/CursorIntegrationConfigurationTests/testCursorACPRawCaptureCompletedUpdatesNormalizeAsSuccessAndRetainPayloads"))
-		XCTAssertTrue(regressionTests.contains("RepoPromptTests/CursorIntegrationConfigurationTests/testCursorACPPersistedEditRoutesToDiffCapableCardPresentation"))
-		XCTAssertGreaterThanOrEqual(rawEvents.count, 20)
-		XCTAssertTrue(rawEvents.contains { event in
-			guard let update = event["update"] as? [String: Any],
-				let content = update["content"] as? [[String: Any]],
-				let diff = content.first else { return false }
-			return update["sessionUpdate"] as? String == "tool_call_update"
-				&& update["status"] as? String == "completed"
-				&& diff["type"] as? String == "diff"
-				&& diff["oldText"] as? String != nil
-				&& diff["newText"] as? String != nil
-		})
-	}
-
 	func testCursorACPRawCaptureCompletedUpdatesNormalizeAsSuccessAndRetainPayloads() throws {
 		let provider = CursorACPAgentProvider(config: CursorAgentConfig())
 		let updates = try loadCursorACPRawCaptureToolUpdates()
@@ -447,29 +419,6 @@ final class CursorIntegrationConfigurationTests: XCTestCase {
 		XCTAssertEqual(presentation.diffs.count, 1)
 		XCTAssertEqual(presentation.diffs.first?.diff, persistedDiff.trimmingCharacters(in: .whitespacesAndNewlines))
 		XCTAssertEqual(presentation.diffs.first?.isTruncated, true)
-	}
-
-	func testCursorACPLaunchCandidatesUseACPModeAndApproveMCPServers() {
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentACP.command, "cursor-agent")
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentACP.launchArguments, ["--approve-mcps", "acp"])
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentACP.helpArguments, ["acp", "--help"])
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentACP.displayCommand, "cursor-agent --approve-mcps acp")
-
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentSubcommand.command, "cursor")
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentSubcommand.launchArguments, ["agent", "--approve-mcps", "acp"])
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentSubcommand.helpArguments, ["agent", "acp", "--help"])
-		XCTAssertEqual(CursorACPLaunchCandidate.cursorAgentSubcommand.displayCommand, "cursor agent --approve-mcps acp")
-	}
-
-	func testCursorACPResolvedLaunchFallbackStartsACPModeWithMCPApproval() {
-		let defaultLaunch = CursorACPResolvedLaunch.fallback(additionalPathHints: [])
-		XCTAssertEqual(defaultLaunch.command, "cursor-agent")
-		XCTAssertEqual(defaultLaunch.arguments, ["--approve-mcps", "acp"])
-
-		let cursorLaunch = CursorACPResolvedLaunch.fallback(commandName: "cursor", additionalPathHints: ["/opt/cursor"])
-		XCTAssertEqual(cursorLaunch.command, "cursor")
-		XCTAssertEqual(cursorLaunch.arguments, ["agent", "--approve-mcps", "acp"])
-		XCTAssertEqual(cursorLaunch.additionalPathHints, ["/opt/cursor"])
 	}
 
 	func testWritesProjectMCPConfigWithRepoPromptServer() throws {

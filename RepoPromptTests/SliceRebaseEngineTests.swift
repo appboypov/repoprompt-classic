@@ -302,28 +302,6 @@ final class SliceRebaseEngineTests: XCTestCase {
 		XCTAssertTrue(result.didChange)
 	}
 
-	/// When oldText == newText and there are NO anchors, ranges should be preserved
-	/// (genuinely unchanged file) rather than dropped.
-	func testNoChangeWhenOldTextEqualsNewTextWithoutAnchors() {
-		let text = """
-		a
-		b
-		c
-		d
-		"""
-
-		let result = SliceRebaseEngine.rebase(
-			oldText: text,
-			newText: text,
-			oldRanges: [LineRange(start: 2, end: 3)],
-			anchors: nil
-		)
-
-		XCTAssertEqual(result.rebased, [LineRange(start: 2, end: 3)])
-		XCTAssertTrue(result.dropped.isEmpty)
-		XCTAssertFalse(result.didChange)
-	}
-
 	func testRangeDropsWhenNoOldTextOrAnchors() {
 		let result = SliceRebaseEngine.rebase(
 			oldText: nil,

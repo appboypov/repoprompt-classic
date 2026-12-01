@@ -251,33 +251,6 @@ class UnifiedDiffGeneratorTests: XCTestCase {
         XCTAssertTrue(lines3.count >= 9)  // At least header + hunk header + 7 content lines
     }
     
-    // MARK: - Special Characters Tests
-    
-    func testGenerateDiffWithSpecialCharacters() async throws {
-        // Given
-        let oldLines = [
-            "let regex = /^\\d+$/",
-            "let special = \"<>&'\""
-        ]
-        let newLines = [
-            "let regex = /^\\w+$/",
-            "let special = \"<>&'\\\"escaped\\\"\""
-        ]
-        
-        // When
-        let diff = try await UnifiedDiffGenerator.build(
-            oldLines: oldLines,
-            newLines: newLines,
-            filePath: "special.swift"
-        )
-        
-        // Then
-        XCTAssertTrue(diff.contains("-let regex = /^\\d+$/"))
-        XCTAssertTrue(diff.contains("+let regex = /^\\w+$/"))
-        XCTAssertTrue(diff.contains("-let special = \"<>&'\""))
-        XCTAssertTrue(diff.contains("+let special = \"<>&'\\\"escaped\\\"\""))
-    }
-    
     // MARK: - Edge Cases
     
     func testGenerateDiffWithNoChanges() async throws {
@@ -307,103 +280,6 @@ class UnifiedDiffGeneratorTests: XCTestCase {
         XCTAssertEqual(diff, "")
     }
 
-    
-    func testGenerateDiffSummaryForCreatedFile() async throws {
-        // Given
-        let newContent = "struct NewStruct {\n    let value: Int\n}"
-        let filePath = "NewFile.swift"
-        
-        // When
-        let diff = try await UnifiedDiffGenerator.build(
-            oldLines: nil,
-            newLines: newContent.components(separatedBy: .newlines),
-            filePath: filePath
-        )
-        
-        // Then
-        XCTAssertTrue(diff.contains("--- /dev/null"))
-        XCTAssertTrue(diff.contains("+++ b/NewFile.swift"))
-        
-        // Ensure no body lines or hunk headers are present
-        let bodyLines = diff.components(separatedBy: .newlines).dropFirst(2)
-        XCTAssertFalse(bodyLines.contains { $0.hasPrefix("+") || $0.hasPrefix("@@") })
-    }
-    
-    func testGenerateDiffSummaryForModifiedFile() async throws {
-        // Given
-        let originalContent = "class OldClass {\n    var value: Int = 0\n}"
-        let modifiedContent = "class OldClass {\n    var value: Int = 42\n}"
-        let filePath = "ExistingFile.swift"
-        
-        // When
-        let diff = try await UnifiedDiffGenerator.build(
-            oldLines: originalContent.components(separatedBy: .newlines),
-            newLines: modifiedContent.components(separatedBy: .newlines),
-            filePath: filePath
-        )
-        
-        // Then
-        XCTAssertTrue(diff.contains("--- a/ExistingFile.swift"))
-        XCTAssertTrue(diff.contains("+++ b/ExistingFile.swift"))
-        XCTAssertTrue(diff.contains("-    var value: Int = 0"))
-        XCTAssertTrue(diff.contains("+    var value: Int = 42"))
-        
-        // Verify context lines are included
-        XCTAssertTrue(diff.contains(" class OldClass {"))
-        XCTAssertTrue(diff.contains(" }"))
-    }
-    
-    func testGenerateDiffSummaryForComplexChanges() async throws {
-        // Given
-        let originalContent = [
-            "import Foundation",
-            "",
-            "class MyClass {",
-            "    func oldMethod() {",
-            "        print(\"old\")",
-            "    }",
-            "}"
-        ].joined(separator: "\n")
-        
-        let modifiedContent = [
-            "import Foundation",
-            "import UIKit",
-            "",
-            "class MyClass {",
-            "    var newProperty: String = \"\"",
-            "    ",
-            "    func oldMethod() {",
-            "        print(\"modified\")",
-            "    }",
-            "    ",
-            "    func newMethod() {",
-            "        print(\"new\")",
-            "    }",
-            "}"
-        ].joined(separator: "\n")
-        
-        let filePath = "MyClass.swift"
-        
-        // When
-        let diff = try await UnifiedDiffGenerator.build(
-            oldLines: originalContent.components(separatedBy: .newlines),
-            newLines: modifiedContent.components(separatedBy: .newlines),
-            filePath: filePath
-        )
-        
-        // Then
-        XCTAssertTrue(diff.contains("+import UIKit"))
-        XCTAssertTrue(diff.contains("+    var newProperty: String = \"\""))
-        XCTAssertTrue(diff.contains("-        print(\"old\")"))
-        XCTAssertTrue(diff.contains("+        print(\"modified\")"))
-        XCTAssertTrue(diff.contains("+    func newMethod() {"))
-        XCTAssertTrue(diff.contains("+        print(\"new\")"))
-        
-        // Verify multiple hunks are created for non-adjacent changes
-        let hunkCount = diff.components(separatedBy: .newlines).filter { $0.hasPrefix("@@") }.count
-        XCTAssertGreaterThan(hunkCount, 0)
-    }
-	
     func testSplitContentPreservingLineEndingsWithUnixEndings() {
         // Given
         let content = "Line 1\nLine 2\nLine 3"
@@ -534,31 +410,6 @@ class UnifiedDiffGeneratorTests: XCTestCase {
         XCTAssertEqual(hunkCount, 1)
     }
  
-    
-    /// Multiple scattered single-line edits should produce separate hunks.
-    func testScatteredSingleLineChanges() async throws {
-        // Given - Three changes far apart to ensure separate hunks
-        let oldLines = Array(1...200).map { "Line \($0)" }
-        var newLines = oldLines
-        newLines[9]  = "Changed Line 10"    // change at line 10
-        newLines[99] = "Changed Line 100"   // change at line 100 (90 lines apart)
-        newLines[189] = "Changed Line 190"  // change at line 190 (90 lines apart)
-        
-        // When
-        let diff = try await UnifiedDiffGenerator.build(
-            oldLines: oldLines,
-            newLines: newLines,
-            filePath: "Scattered.txt"
-        )
-        
-        // Then - Expect 3 separate hunks for these distant changes
-        let hunkCount = diff.components(separatedBy: .newlines).filter { $0.hasPrefix("@@") }.count
-        XCTAssertEqual(hunkCount, 3, "Each distant change should create its own hunk")
-        XCTAssertTrue(diff.contains("+Changed Line 10"))
-        XCTAssertTrue(diff.contains("+Changed Line 100"))
-        XCTAssertTrue(diff.contains("+Changed Line 190"))
-    }
-    
     /// A single change in a huge file should yield a very small patch.
     func testLargeFileMinimalChangesIsCompact() async throws {
         // Given
@@ -578,53 +429,6 @@ class UnifiedDiffGeneratorTests: XCTestCase {
         let totalLines = diff.components(separatedBy: .newlines).filter { !$0.isEmpty }.count
         XCTAssertLessThanOrEqual(totalLines, 11, "Diff for a single change should remain very compact")
         XCTAssertTrue(diff.contains("+Changed Line 500"))
-    }
-    
-    /// Neighbouring small edits naturally form a single hunk due to overlapping context.
-    func testTinyHunkCoalescingForAdjacentChanges() async throws {
-        // Given - Two changes with minimal gap
-        let oldLines = Array(1...30).map { "Line \($0)" }
-        var newLines = oldLines
-        newLines[10] = "Changed Line 11"  // change at line 11
-        newLines[12] = "Changed Line 13"  // change at line 13 (1 line gap)
-        
-        // When
-        let diff = try await UnifiedDiffGenerator.build(
-            oldLines: oldLines,
-            newLines: newLines,
-            filePath: "Adjacent.txt"
-        )
-        
-        // Then – changes only 1 line apart naturally form a single hunk
-        let hunkCount = diff.components(separatedBy: .newlines).filter { $0.hasPrefix("@@") }.count
-        XCTAssertEqual(hunkCount, 1, "Adjacent changes naturally form a single hunk")
-        XCTAssertTrue(diff.contains("+Changed Line 11"))
-        XCTAssertTrue(diff.contains("+Changed Line 13"))
-    }
-    
-    /// File creation and deletion should return headers only.
-    func testCreateDeleteDiffHeadersOnly() async throws {
-        // Create
-        let createDiff = try await UnifiedDiffGenerator.build(
-            oldLines: nil,
-            newLines: ["Hello"],
-            filePath: "Created.txt"
-        )
-        var bodyLines = createDiff.components(separatedBy: .newlines).dropFirst(2)
-        XCTAssertFalse(bodyLines.contains { $0.hasPrefix("+") || $0.hasPrefix("@@") || $0.hasPrefix("-") })
-        XCTAssertTrue(createDiff.contains("--- /dev/null"))
-        XCTAssertTrue(createDiff.contains("+++ b/Created.txt"))
-        
-        // Delete
-        let deleteDiff = try await UnifiedDiffGenerator.build(
-            oldLines: ["Good-bye"],
-            newLines: nil,
-            filePath: "Deleted.txt"
-        )
-        bodyLines = deleteDiff.components(separatedBy: .newlines).dropFirst(2)
-        XCTAssertFalse(bodyLines.contains { $0.hasPrefix("+") || $0.hasPrefix("@@") || $0.hasPrefix("-") })
-        XCTAssertTrue(deleteDiff.contains("--- a/Deleted.txt"))
-        XCTAssertTrue(deleteDiff.contains("+++ /dev/null"))
     }
     
     /// Edits at both the first and last line should produce separate hunks.

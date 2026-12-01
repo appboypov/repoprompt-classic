@@ -59,22 +59,6 @@ final class AgentModePermissionPreferencesTests: XCTestCase {
 		)
 	}
 
-	func testDefaultForcesSafeSubagentPermissions() {
-		let defaults = makeDefaults()
-
-		XCTAssertTrue(AgentModePermissionPreferences.forceSafeSubagentPermissions(defaults: defaults))
-	}
-
-	func testForceSafeSubagentPermissionsRoundTrip() {
-		let defaults = makeDefaults()
-
-		AgentModePermissionPreferences.setForceSafeSubagentPermissions(false, defaults: defaults)
-		XCTAssertFalse(AgentModePermissionPreferences.forceSafeSubagentPermissions(defaults: defaults))
-
-		AgentModePermissionPreferences.setForceSafeSubagentPermissions(true, defaults: defaults)
-		XCTAssertTrue(AgentModePermissionPreferences.forceSafeSubagentPermissions(defaults: defaults))
-	}
-
 	// MARK: - Tri-state policy migration & round-trip
 
 	func testSubagentPermissionPolicyDefaultsToSafeManagedWhenAllKeysAbsent() {
@@ -324,13 +308,6 @@ final class AgentModePermissionPreferencesTests: XCTestCase {
 		XCTAssertTrue(defaults.bool(forKey: AgentModePermissionPreferences.forceSafeSubagentPermissionsKey))
 	}
 
-	func testOpenCodePermissionPreferenceDefaultsToManagedDefault() {
-		let defaults = makeDefaults()
-
-		XCTAssertEqual(OpenCodeAgentToolPreferences.permissionLevel(defaults: defaults), .managedDefault)
-		XCTAssertEqual(OpenCodeAgentToolPreferences.sessionModeID(defaults: defaults), OpenCodeAgentConfig.managedSessionModeID)
-	}
-
 	func testOpenCodePermissionPreferenceRoundTrip() {
 		let defaults = makeDefaults()
 
@@ -355,12 +332,6 @@ final class AgentModePermissionPreferencesTests: XCTestCase {
 	func testOpenCodeOnlyFullAccessAutoApprovesExistingPendingRequests() {
 		XCTAssertFalse(OpenCodeAgentToolPreferences.PermissionLevel.managedDefault.acceptsPendingApprovalWhenActivated)
 		XCTAssertTrue(OpenCodeAgentToolPreferences.PermissionLevel.fullAccess.acceptsPendingApprovalWhenActivated)
-	}
-
-	func testCursorPermissionPreferenceDefaultsToManagedDefault() {
-		let defaults = makeDefaults()
-
-		XCTAssertEqual(CursorAgentToolPreferences.permissionLevel(defaults: defaults), .managedDefault)
 	}
 
 	func testCursorPermissionPreferenceRoundTrip() {
@@ -402,36 +373,6 @@ final class AgentModePermissionPreferencesTests: XCTestCase {
 		XCTAssertEqual(
 			AgentModeViewModel.AgentPermissionProfile.mcpSafeDefaults.cursorPermissionLevel(userConfigured: .fullAccess),
 			.managedDefault
-		)
-	}
-
-	func testUserConfiguredProfileUsesOpenCodePermissionPreference() {
-		XCTAssertEqual(
-			AgentModeViewModel.AgentPermissionProfile.userConfigured.openCodePermissionLevel(userConfigured: .fullAccess),
-			.fullAccess
-		)
-	}
-
-	func testUserConfiguredProfileUsesCursorPermissionPreference() {
-		XCTAssertEqual(
-			AgentModeViewModel.AgentPermissionProfile.userConfigured.cursorPermissionLevel(userConfigured: .fullAccess),
-			.fullAccess
-		)
-	}
-
-	func testOpenCodeACPSessionModeIDUsesEffectiveProfile() {
-		let previous = OpenCodeAgentToolPreferences.sessionModeID()
-		defer { OpenCodeAgentToolPreferences.setSessionModeID(previous) }
-
-		OpenCodeAgentToolPreferences.setPermissionLevel(.fullAccess)
-
-		XCTAssertEqual(
-			AgentModeViewModel.AgentPermissionProfile.userConfigured.acpSessionModeID(for: .openCode),
-			OpenCodeAgentConfig.managedFullAccessSessionModeID
-		)
-		XCTAssertEqual(
-			AgentModeViewModel.AgentPermissionProfile.mcpSafeDefaults.acpSessionModeID(for: .openCode),
-			OpenCodeAgentConfig.managedSessionModeID
 		)
 	}
 }

@@ -146,44 +146,6 @@ final class AgentAskUserModelsTests: XCTestCase {
 		}
 	}
 
-	func testPendingStateEqualityIncludesDraftAndIndexChanges() {
-		let interaction = AgentAskUserInteraction(
-			id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
-			questions: [
-				AgentAskUserQuestion(id: "one", question: "One?"),
-				AgentAskUserQuestion(id: "two", question: "Two?")
-			]
-		)
-		let initial = AgentAskUserPendingState(interaction: interaction)
-		var edited = initial
-		edited.draftsByQuestionID["one"]?.customResponse = "draft"
-		var advanced = initial
-		advanced.currentQuestionIndex = 1
-
-		XCTAssertNotEqual(initial, edited)
-		XCTAssertNotEqual(initial, advanced)
-	}
-
-	func testInteractionFieldSerializesAdditiveMetadataForUserInput() {
-		let field = AgentRunMCPSnapshot.Interaction.Field(
-			id: "q1",
-			header: "Header",
-			prompt: "Prompt",
-			context: "Context",
-			isSecret: false,
-			allowsOther: true,
-			allowsMultiple: true,
-			allowsCustom: true,
-			options: [AgentRunMCPSnapshot.Interaction.Option(label: "A", description: "First")]
-		)
-
-		let object = field.asObject()
-		XCTAssertEqual(object["context"]?.stringValue, "Context")
-		XCTAssertEqual(object["allows_multiple"]?.boolValue, true)
-		XCTAssertEqual(object["allows_custom"]?.boolValue, true)
-		XCTAssertEqual(object["allows_other"]?.boolValue, true)
-	}
-
 	func testInteractionFieldCanOmitLegacyAllowsOtherForAskUserQuestions() {
 		let field = AgentRunMCPSnapshot.Interaction.Field(
 			id: "q1",

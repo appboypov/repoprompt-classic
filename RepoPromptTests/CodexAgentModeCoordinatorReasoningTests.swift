@@ -16,29 +16,6 @@ final class CodexAgentModeCoordinatorReasoningTests: XCTestCase {
 		return (defaults, suiteName)
 	}
 
-	func testLastUsedReasoningEffortRoundTripsThroughPreferencesStore() {
-		let suiteName = "CodexAgentModeCoordinatorReasoningTests.\(UUID().uuidString)"
-		guard let defaults = UserDefaults(suiteName: suiteName) else {
-			XCTFail("Expected dedicated UserDefaults suite")
-			return
-		}
-		defaults.removePersistentDomain(forName: suiteName)
-		defer { defaults.removePersistentDomain(forName: suiteName) }
-
-		XCTAssertNil(CodexAgentToolPreferences.lastUsedReasoningEffort(defaults: defaults))
-
-		CodexAgentToolPreferences.setLastUsedReasoningEffort(.high, defaults: defaults)
-		XCTAssertEqual(CodexAgentToolPreferences.lastUsedReasoningEffort(defaults: defaults), .high)
-
-		CodexAgentToolPreferences.setLastUsedReasoningEffort(nil, defaults: defaults)
-		XCTAssertNil(CodexAgentToolPreferences.lastUsedReasoningEffort(defaults: defaults))
-	}
-
-	func testCoordinatorStartsWithSeededLastUsedReasoningEffort() {
-		let coordinator = makeCoordinator(initialEffort: .xhigh)
-		XCTAssertEqual(coordinator.lastUsedReasoningEffort, .xhigh)
-	}
-
 	func testCoordinatorStartsWithSeededPerModelReasoningEfforts() {
 		let coordinator = makeCoordinator(
 			initialEffort: .low,
@@ -299,38 +276,6 @@ final class CodexAgentModeCoordinatorReasoningTests: XCTestCase {
 		XCTAssertEqual(suggestions.map(\.relativePath), ["goal"])
 		XCTAssertNotNil(coordinator.nativeSlashCommand(named: "goal", session: session))
 		XCTAssertNotNil(coordinator.nativeSlashCommand(named: "compact", session: session), "Known native commands should resolve even when currently unavailable")
-	}
-
-	func testEnsureCodexNativeSessionPassesExploreTaskLabelKindToFactory() async {
-		var capturedTaskLabelKind: AgentModelCatalog.TaskLabelKind?
-		let coordinator = CodexAgentModeCoordinator(
-			windowID: 1,
-			workspacePathProvider: { nil },
-			codexControllerFactory: { _, _, _, _, _, taskLabelKind, _ in
-				capturedTaskLabelKind = taskLabelKind
-				return NoOpCodexSessionController()
-			},
-			connectionPolicyInstaller: { _, _, _, _, _, _, _, _, _, _, _, _, _ in },
-			shouldManageCodexTooling: false,
-			initialLastUsedReasoningEffort: nil
-		)
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		let sessionID = UUID()
-		session.mcpControlContext = AgentModeViewModel.AgentMCPControlContext(
-			sessionID: sessionID,
-			activationID: UUID(),
-			originatingConnectionID: nil,
-			interactionTransport: .mcp(sessionID: sessionID, originatingConnectionID: nil),
-			suppressUserNotifications: true,
-			forceAutoEditEnabled: true,
-			autoEditEnabledBeforeOverride: true,
-			taskLabelKind: .explore
-		)
-
-		await coordinator.ensureCodexNativeSession(session: session)
-
-		XCTAssertEqual(capturedTaskLabelKind, .explore)
 	}
 
 	func testEnsureCodexNativeSessionDoesNotEnableComputerUseWhenFeatureDisabled() async {

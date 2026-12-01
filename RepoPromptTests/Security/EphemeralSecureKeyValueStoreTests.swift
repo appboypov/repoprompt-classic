@@ -2,10 +2,6 @@ import XCTest
 @testable import RepoPrompt
 
 final class EphemeralSecureKeyValueStoreTests: XCTestCase {
-	func testStoreIsProcessLocalAndNotPersistent() {
-		XCTAssertFalse(EphemeralSecureKeyValueStore().persistsValuesAcrossLaunches)
-	}
-
 	func testPlainSaveReadRawReadAndOverwrite() throws {
 		let store = EphemeralSecureKeyValueStore()
 

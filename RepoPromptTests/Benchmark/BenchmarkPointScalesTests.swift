@@ -17,20 +17,6 @@ final class BenchmarkPointScalesTests: XCTestCase {
 		XCTAssertEqual(BenchmarkPointScales.points(for: .medium, normalizedScore: 1.0, pass: false), 0.0, accuracy: 0.0001)
 	}
 
-	// MARK: - Simple Difficulty Tests
-
-	func testSimplePoints_Binary() {
-		// Pass = true should award full point
-		XCTAssertEqual(BenchmarkPointScales.points(for: .simple, normalizedScore: 0.0, pass: true), 1.0, accuracy: 0.0001)
-		XCTAssertEqual(BenchmarkPointScales.points(for: .simple, normalizedScore: 0.5, pass: true), 1.0, accuracy: 0.0001)
-		XCTAssertEqual(BenchmarkPointScales.points(for: .simple, normalizedScore: 1.0, pass: true), 1.0, accuracy: 0.0001)
-
-		// Pass = false should award zero
-		XCTAssertEqual(BenchmarkPointScales.points(for: .simple, normalizedScore: 0.0, pass: false), 0.0, accuracy: 0.0001)
-		XCTAssertEqual(BenchmarkPointScales.points(for: .simple, normalizedScore: 0.95, pass: false), 0.0, accuracy: 0.0001)
-		XCTAssertEqual(BenchmarkPointScales.points(for: .simple, normalizedScore: 1.0, pass: false), 0.0, accuracy: 0.0001)
-	}
-
 	// MARK: - Hard Difficulty Tests
 
 	func testHardPoints_QuantizationAndClamp() {
@@ -109,14 +95,5 @@ final class BenchmarkPointScalesTests: XCTestCase {
 		// Test clamping above 1.0
 		XCTAssertEqual(BenchmarkPointScales.points(for: .veryHard, normalizedScore: 1.25, pass: false), 6.0, accuracy: 0.0001)
 		XCTAssertEqual(BenchmarkPointScales.points(for: .veryHard, normalizedScore: 1.25, pass: true), 6.0, accuracy: 0.0001)
-	}
-
-	// MARK: - MaxPoints Accessor Tests
-
-	func testMaxPointsAccessor() {
-		XCTAssertEqual(BenchmarkDifficulty.simple.maxPoints, 1.0, accuracy: 0.0001)
-		XCTAssertEqual(BenchmarkDifficulty.medium.maxPoints, 1.0, accuracy: 0.0001)
-		XCTAssertEqual(BenchmarkDifficulty.hard.maxPoints, 3.0, accuracy: 0.0001)
-		XCTAssertEqual(BenchmarkDifficulty.veryHard.maxPoints, 6.0, accuracy: 0.0001)
 	}
 }

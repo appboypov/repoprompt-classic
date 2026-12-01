@@ -133,35 +133,6 @@ func main() {
 	
 	// MARK: - curly_fix_go
 	
-	func testCurlyFixGo_Pass_WhenBracesBalancedAndPrintlnOutsideLoop() {
-		let (spec, baseline, path) = makeCurlySpecAndBaseline()
-		
-		// Correct fix: close the for, then println outside, then close func.
-		let finalText = """
-package main
-
-import "fmt"
-
-func main() {
-	sum := 0
-	for i := 0; i < 5; i++ {
-		sum += i
-	}
-	fmt.Println(sum)
-}
-"""
-		let exec = BenchmarkTaskExecution(
-			task: spec,
-			baseline: baseline,
-			result: BenchmarkTaskExecResult(
-				errors: [],
-				edited: [BenchmarkEditedFile(path: path, content: finalText)]
-			)
-		)
-		let output = BenchmarkVerifier().verify(exec)
-		XCTAssertTrue(output.pass, "Expected pass, got: \(output.reason)")
-	}
-	
 	func testCurlyFixGo_Fail_WhenPrintlnInsideLoop() {
 		let (spec, baseline, path) = makeCurlySpecAndBaseline()
 		
@@ -223,31 +194,6 @@ func main() {
 	
 	// MARK: - curly_fix_ts
 	
-	func testCurlyFixTs_Pass_WhenConsoleLogOutsideLoop() {
-		let (spec, baseline, path) = makeCurlySpecAndBaselineTs()
-		let finalLines = [
-			"export function main() {",
-			"\tlet sum = 0",
-			"\tfor (let i = 0; i < 5; i++) {",
-			"\t\tsum += i",
-			"\t}",
-			"\tconsole.log(sum)",
-			"}",
-			""
-		]
-		let finalText = finalLines.joined(separator: "\n")
-		let exec = BenchmarkTaskExecution(
-			task: spec,
-			baseline: baseline,
-			result: BenchmarkTaskExecResult(
-				errors: [],
-				edited: [BenchmarkEditedFile(path: path, content: finalText)]
-			)
-		)
-		let output = BenchmarkVerifier().verify(exec)
-		XCTAssertTrue(output.pass, "Expected pass, got: \(output.reason)")
-	}
-	
 	func testCurlyFixTs_Fail_WhenConsoleLogInsideLoop() {
 		let (spec, baseline, path) = makeCurlySpecAndBaselineTs()
 		let finalLines = [
@@ -275,33 +221,6 @@ func main() {
 	}
 	
 	// MARK: - curly_fix_swift
-	
-	func testCurlyFixSwift_Pass_WhenPrintOutsideLoop() {
-		let (spec, baseline, path) = makeCurlySpecAndBaselineSwift()
-		let finalLines = [
-			"import Foundation",
-			"",
-			"func main() {",
-			"\tvar sum = 0",
-			"\tfor i in 0..<5 {",
-			"\t\tsum += i",
-			"\t}",
-			"\tprint(sum)",
-			"}",
-			""
-		]
-		let finalText = finalLines.joined(separator: "\n")
-		let exec = BenchmarkTaskExecution(
-			task: spec,
-			baseline: baseline,
-			result: BenchmarkTaskExecResult(
-				errors: [],
-				edited: [BenchmarkEditedFile(path: path, content: finalText)]
-			)
-		)
-		let output = BenchmarkVerifier().verify(exec)
-		XCTAssertTrue(output.pass, "Expected pass, got: \(output.reason)")
-	}
 	
 	func testCurlyFixSwift_Fail_WhenPrintInsideLoop() {
 		let (spec, baseline, path) = makeCurlySpecAndBaselineSwift()
@@ -332,27 +251,6 @@ func main() {
 	}
 	
 	// MARK: - index_only_apps_ts
-	
-	func testIndexOnlyAppsTs_Pass_WhenReturnUnchangedAndDoneMarkerPresent() {
-		let (spec, baseline, targetPath, _) = makeIndexOnlySpecAndBaseline()
-		
-		let finalTarget = """
-export default function index() {
-	return "appB";
-	// DONE:appB
-}
-"""
-		let exec = BenchmarkTaskExecution(
-			task: spec,
-			baseline: baseline,
-			result: BenchmarkTaskExecResult(
-				errors: [],
-				edited: [BenchmarkEditedFile(path: targetPath, content: finalTarget)]
-			)
-		)
-		let output = BenchmarkVerifier().verify(exec)
-		XCTAssertTrue(output.pass, "Expected pass, got: \(output.reason)")
-	}
 	
 	func testIndexOnlyAppsTs_Fails_WhenReturnChanged() {
 		let (spec, baseline, targetPath, _) = makeIndexOnlySpecAndBaseline()

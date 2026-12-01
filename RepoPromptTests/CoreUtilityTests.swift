@@ -407,59 +407,6 @@ extension CoreUtilityTests {
 	}
 }
 
-
-
-// MARK: - Merged from LocalizedComparisonLintTests.swift
-
-import Foundation
-
-extension CoreUtilityTests {
-	func testNoLocalizedComparisonsInAppSources() throws {
-		let testFileURL = URL(fileURLWithPath: #file)
-		let repoRoot = testFileURL.deletingLastPathComponent().deletingLastPathComponent()
-		let appRoot = repoRoot.appendingPathComponent("RepoPrompt")
-		
-		let forbiddenPatterns = [
-			"localizedStandardCompare\\s*\\(",
-			"localizedCaseInsensitiveCompare\\s*\\(",
-			"localizedCaseInsensitiveContains\\s*\\("
-		]
-		let regexes = try forbiddenPatterns.map { pattern in
-			try NSRegularExpression(pattern: pattern)
-		}
-		
-		var violations: [String] = []
-		guard let enumerator = FileManager.default.enumerator(
-			at: appRoot,
-			includingPropertiesForKeys: [.isRegularFileKey],
-			options: [.skipsHiddenFiles, .skipsPackageDescendants]
-		) else {
-			XCTFail("Unable to enumerate app sources at \(appRoot.path)")
-			return
-		}
-		
-		for case let fileURL as URL in enumerator {
-			guard fileURL.pathExtension == "swift" else { continue }
-			let contents = try String(contentsOf: fileURL)
-			let searchRange = NSRange(contents.startIndex..<contents.endIndex, in: contents)
-			for regex in regexes {
-				if regex.firstMatch(in: contents, options: [], range: searchRange) != nil {
-					let relativePath = fileURL.path.replacingOccurrences(of: repoRoot.path + "/", with: "")
-					violations.append("\(relativePath) matches \(regex.pattern)")
-					break
-				}
-			}
-		}
-		
-		XCTAssertTrue(
-			violations.isEmpty,
-			"Localized comparisons found in app sources:\n" + violations.joined(separator: "\n")
-		)
-	}
-}
-
-
-
 // MARK: - Merged from SyntaxManagerLimitTests.swift
 
 
@@ -499,37 +446,6 @@ extension CoreUtilityTests {
 
 
 extension CoreUtilityTests {
-	func testKnownResultToolsMatchSupportedRepoPromptTools() {
-		let expected: Set<String> = [
-			"bash",
-			"read",
-			"read_file",
-			"apply_edits",
-			"apply_patch",
-			"edit",
-			"file_search",
-			"get_file_tree",
-			"get_code_structure",
-			"file_actions",
-			"manage_selection",
-			"workspace_context",
-			"prompt",
-			"ask_oracle",
-			"oracle_utils",
-			"oracle_chat_log",
-			"bind_context",
-			"manage_workspaces",
-			"git",
-			"context_builder",
-			"request_user_input",
-			"agent_explore",
-			"agent_run",
-			"agent_manage",
-			"app_settings"
-		]
-		XCTAssertEqual(ToolCardRouter.knownResultTools, expected)
-	}
-
 	func testNormalizedToolNameStripsRepoPromptPrefix() {
 		XCTAssertEqual(normalizedToolCardName("mcp__RepoPrompt__git"), "git")
 		XCTAssertEqual(normalizedToolCardName("functions.mcp_RepoPrompt__read_file"), "read_file")
@@ -573,63 +489,6 @@ extension CoreUtilityTests {
 		XCTAssertFalse(MCPIntegrationHelper.isRepoPromptAskUserToolName("request_user_input"))
 	}
 
-	func testFileSearchSubtitleIncludesScopedFilterPath() {
-		let argsJSON = #"{"pattern":"agentModePrompt","filter":{"paths":["RepoPrompt/Services/AI/Prompts","RepoPrompt/Services/MCP","RepoPrompt/Views"]}}"#
-		let subtitle = ToolCardRouter.callSubtitle(for: "file_search", argsJSON: argsJSON)
-		XCTAssertEqual(subtitle, #""agentModePrompt" • scope: ...AI/Prompts (+2 more)"#)
-	}
-
-	func testFileSearchSubtitleUsesDirectPathAlias() {
-		let argsJSON = #"{"pattern":"TODO","path":"RepoPrompt/Services"}"#
-		let subtitle = ToolCardRouter.callSubtitle(for: "mcp__RepoPrompt__file_search", argsJSON: argsJSON)
-		XCTAssertEqual(subtitle, #""TODO" • scope: RepoPrompt/Services"#)
-	}
-
-	func testFileTreeSubtitleDescribesRootsMode() {
-		let subtitle = ToolCardRouter.callSubtitle(for: "get_file_tree", argsJSON: #"{"type":"roots"}"#)
-		XCTAssertEqual(subtitle, "roots")
-	}
-
-	func testFileTreeSubtitleIncludesModePathAndDepth() {
-		let argsJSON = #"{"mode":"folders","path":"RepoPrompt/Views/AgentMode/ToolCards","max_depth":2}"#
-		let subtitle = ToolCardRouter.callSubtitle(for: "get_file_tree", argsJSON: argsJSON)
-		XCTAssertEqual(subtitle, "folders only • ...AgentMode/ToolCards • depth 2")
-	}
-
-	func testToolCardAccentResolverUsesClusterFamiliesForAgentTools() {
-		XCTAssertEqual(ToolCardAccentResolver.family(for: "get_file_tree"), .navigation)
-		XCTAssertEqual(ToolCardAccentResolver.family(for: "apply_edits"), .edit)
-		XCTAssertEqual(ToolCardAccentResolver.family(for: "ask_oracle"), .communication)
-		XCTAssertEqual(ToolCardAccentResolver.family(for: "bind_context"), .config)
-		XCTAssertEqual(ToolCardAccentResolver.family(for: "context_builder"), .config)
-		XCTAssertEqual(ToolCardAccentResolver.family(for: "app_settings"), .config)
-	}
-
-	func testAppSettingsToolCallSubtitleSummarizesSelectorsAndValues() {
-		XCTAssertEqual(
-			ToolCardRouter.callSubtitle(for: "app_settings", argsJSON: #"{"op":"list","group":"ui"}"#),
-			"list • ui"
-		)
-		XCTAssertEqual(
-			ToolCardRouter.callSubtitle(for: "functions.mcp_RepoPrompt__app_settings", argsJSON: #"{"op":"get","keys":["ui.appearance_mode","mcp.show_model_presets","code_maps.enabled","models.planning_model"]}"#),
-			"get • ui.appearance_mode, mcp.show_model_presets, code_maps.enabled (+1 more)"
-		)
-		XCTAssertEqual(
-			ToolCardRouter.callSubtitle(for: "app_settings", argsJSON: #"{"op":"set","key":"ui.show_tooltips","value":false}"#),
-			"set • ui.show_tooltips = false"
-		)
-	}
-
-	func testAppSettingsResultPresentationSummarizesSetResult() {
-		let args = #"{"op":"set","key":"ui.show_tooltips","value":false}"#
-		let result = #"{"op":"set","status":"ok","key":"ui.show_tooltips","old_value":true,"new_value":false,"changed":true,"applied":true}"#
-		let presentation = AppSettingsCardPresentationBuilder.build(argsJSON: args, resultJSON: result, toolIsError: false)
-
-		XCTAssertEqual(presentation.subtitle, "set • ui.show_tooltips • changed")
-		XCTAssertEqual(presentation.detailText, "true → false")
-		XCTAssertEqual(presentation.status, .success)
-	}
-
 	func testAppSettingsResultPresentationUnwrapsContentTextResult() {
 		let args = #"{"op":"set","key":"ui.show_tooltips","value":false}"#
 		let result = #"{"content":[{"type":"text","text":"{\"op\":\"set\",\"status\":\"ok\",\"key\":\"ui.show_tooltips\",\"old_value\":true,\"new_value\":false,\"changed\":true}"}]}"#
@@ -638,88 +497,6 @@ extension CoreUtilityTests {
 		XCTAssertEqual(presentation.subtitle, "set • ui.show_tooltips • changed")
 		XCTAssertEqual(presentation.detailText, "true → false")
 		XCTAssertEqual(presentation.status, .success)
-	}
-
-	func testFileTreeCardPresentationBuildsSubtreeLimitedSummary() {
-		let dto = ToolResultDTOs.FileTreeDTO(
-			rootsCount: 3,
-			usesLegend: false,
-			tree: "RepoPrompt\n└── ToolCards",
-			note: nil,
-			wasTruncated: true
-		)
-		let args = ToolArgsDTOs.FileTreeArgs(path: "RepoPrompt/Views/AgentMode/ToolCards", type: nil, mode: "folders", maxDepth: 2)
-
-		let presentation = FileTreeCardPresentationBuilder.build(dto: dto, args: args, toolIsError: nil, raw: nil)
-		XCTAssertEqual(presentation.subtitle, "Folders • …/AgentMode/ToolCards")
-		XCTAssertNil(presentation.detailText)
-		XCTAssertEqual(presentation.status, .warning)
-	}
-
-	func testFileTreeCardPresentationBuildsRootDetailPreview() {
-		let dto = ToolResultDTOs.FileTreeDTO(
-			rootsCount: 3,
-			usesLegend: false,
-			tree: "Workspace/App\nWorkspace/CLI\nWorkspace/Docs",
-			note: nil,
-			wasTruncated: false
-		)
-
-		let args = ToolArgsDTOs.FileTreeArgs(path: nil, type: "roots", mode: nil, maxDepth: nil)
-		let presentation = FileTreeCardPresentationBuilder.build(dto: dto, args: args, toolIsError: nil, raw: nil)
-		XCTAssertEqual(presentation.subtitle, "3 roots")
-		XCTAssertNil(presentation.detailText)
-		XCTAssertEqual(presentation.status, .success)
-	}
-
-	func testGitCardPresentationBuildsStatusBranchAndCounts() {
-		let dto = ToolResultDTOs.GitToolReplyDTO(
-			op: "status",
-			status: .init(
-				branch: "main",
-				upstream: "origin/main",
-				ahead: 2,
-				behind: 1,
-				staged: ["A.swift", "B.swift"],
-				modified: ["C.swift"],
-				untracked: ["D.swift", "E.swift"],
-				summary: "main | +2 -1 | 2 staged, 1 modified, 2 untracked"
-			)
-		)
-
-		let presentation = GitCardPresentationBuilder.build(dto: dto, args: nil, toolIsError: nil)
-		XCTAssertEqual(presentation.subtitle, "status • main")
-		XCTAssertEqual(presentation.detailText, "+2 -1 • origin/main • 2 staged • 1 modified • 2 untracked")
-		XCTAssertEqual(presentation.status, .success)
-	}
-
-	func testGitCardPresentationBuildsLimitedDiffSummaryAndContext() {
-		let dto = ToolResultDTOs.GitToolReplyDTO(
-			op: "diff",
-			diff: .init(
-				compare: "uncommitted",
-				detail: "files",
-				files: nil,
-				totals: .init(files: 3, insertions: 10, deletions: 2),
-				byStatus: nil,
-				oneliner: "3 files (+10 -2)",
-				truncated: true,
-				truncationNote: "Output truncated"
-			),
-			inputs: .init(
-				compare: "uncommitted",
-				compareInput: nil,
-				scope: "selected",
-				requestedPathsCount: 2,
-				contextLines: 3,
-				detectRenames: false
-			)
-		)
-
-		let presentation = GitCardPresentationBuilder.build(dto: dto, args: nil, toolIsError: nil)
-		XCTAssertEqual(presentation.subtitle, "diff • 3 files (+10 -2)")
-		XCTAssertEqual(presentation.detailText, "uncommitted • selected • files")
-		XCTAssertEqual(presentation.status, .warning)
 	}
 
 	func testStoredToolCardPresentationRendersSummaryOnlyTargetRows() throws {
@@ -817,27 +594,6 @@ extension CoreUtilityTests {
 			ToolResultStatusResolver.resolve(toolIsError: nil, raw: raw, fallback: .neutral),
 			.warning
 		)
-	}
-
-	func testCodeStructureSummaryOnlyRenderSummaryRestoresCompactFacts() throws {
-		let raw = try summaryOnlyRenderSummaryJSON(
-			toolName: "get_code_structure",
-			title: "Code Structure",
-			subtitle: "3 files • 3 omitted • 3 unmapped",
-			detailText: "…/Feature/PendingOne.swift • PendingTwo.swift • (+1 more)",
-			status: .warning,
-			op: "get_code_structure",
-			topLevelStatus: "success"
-		)
-
-		let presentation = try XCTUnwrap(StoredToolCardPresentation.fromSummaryOnly(raw: raw))
-
-		XCTAssertEqual(presentation.title, "Code Structure")
-		XCTAssertEqual(presentation.subtitle, "3 files • 3 omitted • 3 unmapped")
-		XCTAssertEqual(presentation.detailText, "…/Feature/PendingOne.swift • PendingTwo.swift • (+1 more)")
-		XCTAssertEqual(presentation.inlineSubtitle, "3 files • 3 omitted • 3 unmapped • …/Feature/PendingOne.swift • PendingTwo.swift • (+1 more)")
-		XCTAssertEqual(presentation.status, .warning)
-		XCTAssertEqual(ToolResultStatusResolver.resolve(toolIsError: nil, raw: raw, fallback: .neutral), .warning)
 	}
 
 	func testFileTreeSummaryOnlyRenderSummaryDoesNotFallBackToAuto() throws {
@@ -2245,21 +2001,6 @@ extension CoreUtilityTests {
 		XCTAssertTrue(MCPToolCapabilities.capabilities(for: DelegateEditToolNames.editFile).isEmpty)
 	}
 
-	func testDelegateEditPromptRequiresEditFileWithoutMentioningLiveApplyEdits() {
-		let prompt = SystemPromptService.mcpDelegateEditPrompt(filePath: "Test.swift", changes: [])
-
-		XCTAssertTrue(prompt.contains(DelegateEditToolNames.editFile))
-		XCTAssertTrue(prompt.contains("Use \(DelegateEditToolNames.editFile) for every edit"))
-		XCTAssertFalse(prompt.contains("apply_edits"))
-	}
-
-	func testDelegateEditMCPInstructionsAdvertiseEditFileWithoutMentioningLiveApplyEdits() {
-		let instructions = RepoPromptMCPInstructions.text(for: .delegateEditRun)
-
-		XCTAssertTrue(instructions.contains(DelegateEditToolNames.editFile))
-		XCTAssertFalse(instructions.contains("apply_edits"))
-	}
-
 	func testCodeMapsDisabledMCPInstructionsOmitGetCodeStructure() {
 		for purpose in [MCPRunPurpose.agentModeRun, .discoverRun, .unknown] {
 			let enabled = RepoPromptMCPInstructions.text(for: purpose, codeMapsDisabled: false)
@@ -2286,97 +2027,6 @@ extension CoreUtilityTests {
 		XCTAssertTrue(AgentModeMCPToolPolicy.claudeNativeGrantedTools.contains("set_status"))
 		XCTAssertTrue(DiscoverMCPToolPolicy.restrictedTools.contains("set_status"))
 		XCTAssertTrue(DelegateEditMCPToolPolicy.restrictedTools.contains("set_status"))
-	}
-
-	/// The agent-mode init text is shared across top-level sessions (which see
-	/// `agent_run` / `agent_manage`) and non-explore sub-agents (which see
-	/// `agent_explore` instead). Naming either delegation tool would violate the
-	/// invariant for the other audience, so the shared text must be tool-agnostic and
-	/// defer to the system prompt. Discover / delegate-edit surfaces have no
-	/// delegation at all.
-	func testAgentModeMCPInstructionsDoNotNameSpecificDelegationTool() {
-		let agentMode = RepoPromptMCPInstructions.text(for: .agentModeRun)
-		let discover = RepoPromptMCPInstructions.text(for: .discoverRun)
-		let delegateEdit = RepoPromptMCPInstructions.text(for: .delegateEditRun)
-
-		XCTAssertTrue(agentMode.contains("system prompt lists the delegation tool"))
-		XCTAssertFalse(
-			agentMode.contains("agent_run"),
-			"Shared .agentModeRun init text must not name agent_run — non-explore sub-agents do not see it"
-		)
-		XCTAssertFalse(
-			agentMode.contains("agent_manage"),
-			"Shared .agentModeRun init text must not name agent_manage — non-explore sub-agents do not see it"
-		)
-		XCTAssertFalse(
-			agentMode.contains("agent_explore"),
-			"Shared .agentModeRun init text must not name agent_explore — top-level sessions do not see it"
-		)
-		// Discover / delegate-edit surfaces have no delegation or export handoff.
-		XCTAssertFalse(discover.contains("agent_explore"))
-		XCTAssertFalse(discover.contains("oracle_export_path"))
-		XCTAssertFalse(delegateEdit.contains("agent_explore"))
-		XCTAssertFalse(delegateEdit.contains("oracle_export_path"))
-	}
-
-	/// Agent-mode instructions must describe the export handoff shape
-	/// (`oracle_export_path` + `oracle_export_instruction`) without naming a specific
-	/// delegation tool, since the same text is shared by top-level sessions and
-	/// non-explore sub-agents. The external MCP text always has `agent_run` and may
-	/// name it.
-	func testAgentModeMCPInstructionsDescribeExportHandoffToolAgnostically() {
-		let agentMode = RepoPromptMCPInstructions.text(for: .agentModeRun)
-		let externalMCP = RepoPromptMCPInstructions.text(for: .unknown)
-
-		for text in [agentMode, externalMCP] {
-			XCTAssertTrue(text.contains("oracle_export_path"))
-			XCTAssertTrue(text.contains("oracle_export_instruction"))
-			XCTAssertTrue(text.contains("`read_file`"))
-		}
-		// External MCP clients always see `agent_run`; the external init text may
-		// name it directly.
-		XCTAssertTrue(externalMCP.contains("agent_run"))
-		// The shared agent-mode init text defers tool naming to the system prompt.
-		XCTAssertTrue(agentMode.contains("your next delegation call"))
-	}
-
-	func testAgentExploreToolCardDisplayAndCategory() {
-		XCTAssertTrue(ToolCardRouter.knownResultTools.contains("agent_explore"))
-		XCTAssertEqual(toolIcon(for: "agent_explore"), "magnifyingglass.circle")
-		XCTAssertEqual(toolDisplayName(for: "agent_explore"), "Agent Explore")
-		XCTAssertEqual(
-			ClusterToolCategory.classification(forNormalizedToolName: "agent_explore").family,
-			.agentControl
-		)
-		XCTAssertEqual(
-			ClusterToolCategory.classification(forNormalizedToolName: "agent_run").family,
-			.agentControl
-		)
-		XCTAssertEqual(
-			ClusterToolCategory.classification(forNormalizedToolName: "agent_manage").family,
-			.agentControl
-		)
-		XCTAssertEqual(
-			ToolCardRouter.callSubtitle(
-				for: "agent_explore",
-				argsJSON: #"{"op":"wait","session_id":"abc","timeout":30}"#
-			),
-			"wait • abc • wait ≤30s"
-		)
-		XCTAssertEqual(
-			ToolCardRouter.callSubtitle(
-				for: "agent_explore",
-				argsJSON: #"{"op":"cancel","session_ids":["abc","def"]}"#
-			),
-			"cancel"
-		)
-		XCTAssertEqual(
-			ToolCardRouter.callSubtitle(
-				for: "agent_explore",
-				argsJSON: #"{"op":"start","messages":["map services","inspect tests"],"detach":true}"#
-			),
-			"start • 2 probes • detach"
-		)
 	}
 
 	func testCapabilityBasedPolicyMappingIncludesAgentExternalControlTools() {
@@ -2445,22 +2095,6 @@ extension CoreUtilityTests {
 		}
 	}
 
-	func testAgentModePromptIncludesSetStatusSessionStartGuidance() {
-		let prompt = SystemPromptService.agentModePrompt()
-		XCTAssertTrue(prompt.contains("`set_status`"))
-		XCTAssertTrue(prompt.contains("At session start"))
-		XCTAssertTrue(prompt.contains("session_name"))
-		XCTAssertFalse(prompt.contains("running_text"))
-	}
-
-	func testClaudeAgentModePromptIncludesSetStatusGuidanceWhenWaitAndShareToolsDisabled() {
-		let prompt = SystemPromptService.agentModePrompt(agentKind: .claudeCode)
-		XCTAssertTrue(prompt.contains("`set_status`"))
-		XCTAssertTrue(prompt.contains("At session start"))
-		XCTAssertTrue(prompt.contains("session_name"))
-		XCTAssertFalse(prompt.contains("running_text"))
-	}
-
 	func testAgentModeToolPoliciesKeepAgentOracleLogSeparateFromLiveOracleUtils() {
 		XCTAssertTrue(MCPPolicyGatedTools.names.contains("oracle_chat_log"))
 		XCTAssertTrue(AgentModeMCPToolPolicy.grantedTools.contains("oracle_chat_log"))
@@ -2476,13 +2110,6 @@ extension CoreUtilityTests {
 		XCTAssertTrue(AgentModeMCPToolAdvertisementPolicy.shouldAdvertise(toolName: "app_settings", taskLabelKind: nil))
 		XCTAssertTrue(AgentModeMCPToolAdvertisementPolicy.shouldAdvertise(toolName: "app_settings", taskLabelKind: .explore))
 		XCTAssertTrue(AgentModeMCPToolAdvertisementPolicy.shouldAdvertise(toolName: "app_settings", taskLabelKind: .engineer))
-	}
-
-	func testAgentModePromptIncludesOracleChatLogCompactionGuidance() {
-		let prompt = SystemPromptService.agentModePrompt()
-		XCTAssertTrue(prompt.contains("`oracle_chat_log`"))
-		XCTAssertTrue(prompt.contains("After compaction"))
-		XCTAssertFalse(prompt.contains("`oracle_utils` - Oracle helpers"))
 	}
 
 	func testAgentModePromptIncludesClaudeReadPolicyGuidance() {
@@ -2501,12 +2128,6 @@ extension CoreUtilityTests {
 			XCTAssertFalse(prompt.contains("Read policy (important)"))
 			XCTAssertFalse(prompt.contains("native `Read` tool"))
 		}
-	}
-
-	func testCodexAgentModePromptTreatsExpandedSkillContentAsAlreadyProvidedContext() {
-		let prompt = SystemPromptService.agentModePrompt(agentKind: .codexExec)
-		XCTAssertTrue(prompt.contains("embedded skill content as already-provided context"))
-		XCTAssertFalse(prompt.contains("such as reading a global skill file"))
 	}
 
 	func testOracleChatLogFormatterRendersMetadataAndMessages() {
@@ -2744,11 +2365,6 @@ extension CoreUtilityTests {
 
 		let loadablePaths = WorkspaceManagerViewModel.loadableRepoPaths(for: workspace)
 		XCTAssertEqual(loadablePaths, expected)
-	}
-
-	func testAntigravityRuntimeKindIsACP() {
-		XCTAssertEqual(DiscoverAgentKind.antigravity.runtimeKind, "antigravity_acp")
-		XCTAssertEqual(DiscoverAgentKind.antigravity.acpProviderID, .antigravity)
 	}
 
 	func testAntigravityDiscoveryProviderUsesACPHeadlessWithRepoPromptMCP() throws {

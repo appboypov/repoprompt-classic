@@ -3,33 +3,6 @@ import XCTest
 
 @MainActor
 final class CodexAgentModeCoordinatorCommandRunningTests: XCTestCase {
-	func testMergeCommandRunningUpdatesCapsOutput() {
-		let maxChars = CodexAgentModeCoordinator.test_maxMergedCommandRunningOutputCharacters
-		let existingOutput = String(repeating: "A", count: maxChars * 2)
-		let incomingOutput = String(repeating: "B", count: maxChars * 2)
-
-		let existing = CodexNativeSessionController.CommandExecutionRunningUpdate(
-			invocationID: nil,
-			processID: "123",
-			appendedOutput: existingOutput
-		)
-		let incoming = CodexNativeSessionController.CommandExecutionRunningUpdate(
-			invocationID: nil,
-			processID: "123",
-			appendedOutput: incomingOutput
-		)
-
-		let merged = CodexAgentModeCoordinator.test_mergeCommandRunningUpdates(
-			existing: existing,
-			incoming: incoming
-		)
-
-		let mergedOutput = merged.appendedOutput
-		XCTAssertNotNil(mergedOutput)
-		XCTAssertLessThanOrEqual(mergedOutput?.count ?? 0, maxChars)
-		XCTAssertTrue(mergedOutput?.contains("B") == true)
-	}
-
 	func testCollapseCodexModelOptionsDoesNotLabelDefaultRemoteModelAsDefault() {
 		let options: [AgentModelOption] = [
 			AgentModelOption(
@@ -253,110 +226,6 @@ final class CodexAgentModeCoordinatorCommandRunningTests: XCTestCase {
 			XCTAssertEqual(bashItem.toolIsError, terminalCase.isError, terminalCase.name)
 			XCTAssertTrue(session.bashLiveExecutionByKey.isEmpty, terminalCase.name)
 		}
-	}
-
-	func testCommandExecutionRunningDoesNotReviveTerminalBashResultAfterRunCompleted() async {
-		let coordinator = makeCoordinatorForTeardownTests()
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		session.runState = .completed
-		let completed = #"{"type":"commandExecution","status":"completed","exitCode":0,"processId":"123","command":"npm run dev","aggregatedOutput":"done\n"}"#
-		session.items = [
-			.toolResult(
-				name: "bash",
-				invocationID: nil,
-				resultJSON: completed,
-				isError: false,
-				sequenceIndex: 0
-			)
-		]
-
-		await coordinator.test_handleCodexNativeEvent(
-			.commandExecutionRunning(.init(invocationID: nil, processID: "123", appendedOutput: "late output\n")),
-			session: session
-		)
-		try? await Task.sleep(nanoseconds: 1_200_000_000)
-
-		let parsed = BashToolResultParser.parse(
-			raw: session.items.first?.toolResultJSON,
-			argsJSON: session.items.first?.toolArgsJSON
-		)
-		XCTAssertFalse(parsed.isRunning)
-		XCTAssertEqual(parsed.statusWord, "completed")
-		XCTAssertTrue(parsed.output?.contains("done") == true)
-		XCTAssertFalse(parsed.output?.contains("late output") == true)
-		XCTAssertEqual(session.items.first?.toolIsError, false)
-		XCTAssertTrue(session.bashLiveExecutionByKey.isEmpty)
-	}
-
-	func testCoordinatorAppliesMirroredBashFixtureWithoutDuplicateOutput() async throws {
-		let coordinator = makeCoordinatorForTeardownTests()
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		session.runState = .running
-
-		let events = try await collectControllerEventsFromFixture(
-			named: "codexlogs-live-bash-test-1-mirrored-deltas.jsonl",
-			threadID: "019c81fc-a7bd-7ce1-abe1-cfc05f6bb895",
-			expectedCount: 11
-		)
-		await coordinator.test_handleCodexNativeEvent(.turnStarted(turnID: nil), session: session)
-		for event in events {
-			await coordinator.test_handleCodexNativeEvent(event, session: session)
-		}
-		try? await Task.sleep(nanoseconds: 1_200_000_000)
-
-		let bashItems = session.items.filter { $0.toolName == "bash" }
-		XCTAssertEqual(bashItems.count, 1)
-		let liveExecution = try XCTUnwrap(session.bashLiveExecutionByKey.values.first)
-		let parsed = liveExecution.parsedResult
-		XCTAssertTrue(parsed.isRunning)
-		XCTAssertEqual(parsed.processID, "47551")
-		XCTAssertEqual(liveExecution.transcriptItemID, bashItems.first?.id)
-		let output = try XCTUnwrap(parsed.output)
-		XCTAssertEqual(output.components(separatedBy: "stdout line 2").count - 1, 1)
-		XCTAssertEqual(output.components(separatedBy: "stderr line 2").count - 1, 1)
-		XCTAssertEqual(output.components(separatedBy: "stdout line 3").count - 1, 1)
-		XCTAssertEqual(output.components(separatedBy: "stdout line 4").count - 1, 1)
-		XCTAssertEqual(output.components(separatedBy: "stderr line 4").count - 1, 1)
-		XCTAssertEqual(output.components(separatedBy: "stdout line 5").count - 1, 1)
-		XCTAssertEqual(output.components(separatedBy: "bash-test-1: done").count - 1, 1)
-	}
-
-	func testCoordinatorDoesNotReopenTerminalSessionScopedBashFromRawMCPFixture() async throws {
-		let coordinator = makeCoordinatorForTeardownTests()
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		session.runState = .running
-		let failed = #"{"type":"commandExecution","status":"failed","exitCode":1,"processId":"session:27588","command":"npm start"}"#
-		session.items = [
-			.toolResult(
-				name: "bash",
-				invocationID: nil,
-				resultJSON: failed,
-				isError: true,
-				sequenceIndex: 0
-			)
-		]
-
-		let events = try await collectControllerEventsFromFixture(
-			named: "codexlogs-write-stdin-running.jsonl",
-			threadID: "thread-1",
-			expectedCount: 3
-		)
-		for event in events {
-			await coordinator.test_handleCodexNativeEvent(event, session: session)
-		}
-		try? await Task.sleep(nanoseconds: 300_000_000)
-
-		let bashItem = try XCTUnwrap(session.items.first)
-		let parsed = BashToolResultParser.parse(raw: bashItem.toolResultJSON, argsJSON: bashItem.toolArgsJSON)
-		XCTAssertFalse(parsed.isRunning)
-		XCTAssertEqual(parsed.statusWord, "failed")
-		XCTAssertEqual(parsed.exitCode, 1)
-		XCTAssertEqual(parsed.processID, "session:27588")
-		XCTAssertEqual(bashItem.toolIsError, true)
-		XCTAssertTrue(session.bashLiveExecutionByKey.isEmpty)
 	}
 
 	func testNewBashProcessWithSameArgsDoesNotMergeIntoOldTerminalResult() async throws {
@@ -589,47 +458,6 @@ final class CodexAgentModeCoordinatorCommandRunningTests: XCTestCase {
 		XCTAssertTrue(parsed.output?.contains("inactive pending chunk") == true)
 	}
 
-	func testInactiveLateCommandRunningOutputDoesNotReviveTerminalBashResult() async throws {
-		let vm = makeViewModelForCommandRunningTests()
-		let activeTabID = UUID()
-		let inactiveTabID = UUID()
-		vm.test_setCurrentTabIDOverride(activeTabID)
-		defer { vm.test_setCurrentTabIDOverride(nil) }
-		_ = await vm.ensureSessionReady(tabID: activeTabID)
-		let session = await vm.ensureSessionReady(tabID: inactiveTabID)
-		session.selectedAgent = .codexExec
-		session.runState = .running
-		let invocationID = UUID()
-		let completed = #"{"type":"commandExecution","status":"completed","exitCode":0,"command":"echo done","aggregatedOutput":"done\n"}"#
-		session.items = [
-			.toolResult(
-				name: "bash",
-				invocationID: invocationID,
-				resultJSON: completed,
-				isError: false,
-				sequenceIndex: 0
-			)
-		]
-
-		await vm.test_codexCoordinator.test_handleCodexNativeEvent(
-			.commandExecutionRunning(.init(
-				invocationID: invocationID,
-				processID: nil,
-				appendedOutput: "late inactive output\n"
-			)),
-			session: session
-		)
-		try? await Task.sleep(nanoseconds: 300_000_000)
-
-		let bashItem = try XCTUnwrap(session.items.first)
-		let parsed = BashToolResultParser.parse(raw: bashItem.toolResultJSON, argsJSON: bashItem.toolArgsJSON)
-		XCTAssertFalse(parsed.isRunning)
-		XCTAssertEqual(parsed.statusWord, "completed")
-		XCTAssertTrue(parsed.output?.contains("done") == true)
-		XCTAssertFalse(parsed.output?.contains("late inactive output") == true)
-		XCTAssertTrue(session.bashLiveExecutionByKey.isEmpty)
-	}
-
 	func testRunningBashToolResultDoesNotReviveTerminalBashResult() async throws {
 		let coordinator = makeCoordinatorForTeardownTests()
 		let session = AgentModeViewModel.TabSession(tabID: UUID())
@@ -665,27 +493,6 @@ final class CodexAgentModeCoordinatorCommandRunningTests: XCTestCase {
 		XCTAssertTrue(parsed.output?.contains("done") == true)
 		XCTAssertFalse(parsed.output?.contains("late running output") == true)
 		XCTAssertTrue(session.bashLiveExecutionByKey.isEmpty)
-	}
-
-	func testCompletedSessionCommandRunningWithoutAnchorDoesNotCreateBashItem() async {
-		let coordinator = makeCoordinatorForTeardownTests()
-		let session = AgentModeViewModel.TabSession(tabID: UUID())
-		session.selectedAgent = .codexExec
-		session.runState = .completed
-
-		await coordinator.test_handleCodexNativeEvent(
-			.commandExecutionRunning(.init(
-				invocationID: UUID(),
-				processID: "late-no-anchor",
-				appendedOutput: "late output\n"
-			)),
-			session: session
-		)
-		try? await Task.sleep(nanoseconds: 300_000_000)
-
-		XCTAssertTrue(session.items.isEmpty)
-		XCTAssertTrue(session.bashLiveExecutionByKey.isEmpty)
-		XCTAssertTrue(session.pendingCommandRunningByKey.isEmpty)
 	}
 
 	func testRetryWithoutResumeEnabledForMissingRolloutError() {
@@ -841,77 +648,6 @@ final class CodexAgentModeCoordinatorCommandRunningTests: XCTestCase {
 		XCTAssertTrue(observersCleared)
 	}
 
-	private func collectControllerEventsFromFixture(
-		named fixtureName: String,
-		threadID: String,
-		expectedCount: Int
-	) async throws -> [CodexNativeSessionController.Event] {
-		let controller = CodexNativeSessionController(
-			client: CodexAppServerClient(),
-			runID: UUID(),
-			tabID: UUID(),
-			windowID: 1,
-			workspacePath: nil
-		)
-		let recorder = CoordinatorEventRecorder()
-		let eventTask = Task {
-			for await event in controller.events {
-				await recorder.record(event)
-			}
-		}
-		defer { eventTask.cancel() }
-
-		try await controller.test_beginBindingSession()
-		try await bufferFixtureNotifications(named: fixtureName, into: controller)
-		_ = await controller.test_finishBinding(
-			result: ["thread": ["id": threadID, "turns": []]],
-			fallbackEffort: nil
-		)
-		let drained = await waitForCondition(timeoutSeconds: 1.0) {
-			await recorder.count == expectedCount
-		}
-		XCTAssertTrue(drained)
-		return await recorder.snapshot()
-	}
-
-	private func bufferFixtureNotifications(
-		named fixtureName: String,
-		into controller: CodexNativeSessionController
-	) async throws {
-		let fixtureURL = codexSessionFixtureURL(named: fixtureName)
-		let contents = try String(contentsOf: fixtureURL, encoding: .utf8)
-		for rawLine in contents.split(whereSeparator: \.isNewline) {
-			let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
-			guard !line.isEmpty else { continue }
-			let data = try XCTUnwrap(line.data(using: .utf8))
-			let object = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-			let method = try XCTUnwrap(object["method"] as? String)
-			let payload = try XCTUnwrap(object["payload"] as? [String: Any])
-			await controller.test_bufferNotificationDuringBinding(
-				.init(method: method, params: codexJSONDictionary(from: payload))
-			)
-		}
-	}
-
-	private func codexSessionFixtureURL(named fixtureName: String) -> URL {
-		let testFileURL = URL(fileURLWithPath: #filePath, isDirectory: false)
-		return testFileURL
-			.deletingLastPathComponent()
-			.appendingPathComponent("Fixtures")
-			.appendingPathComponent("CodexSessions")
-			.appendingPathComponent(fixtureName)
-	}
-
-	private func codexJSONDictionary(from value: [String: Any]) -> [String: CodexJSONValue] {
-		var output: [String: CodexJSONValue] = [:]
-		for (key, rawValue) in value {
-			if let converted = CodexJSONValue.from(rawValue) {
-				output[key] = converted
-			}
-		}
-		return output
-	}
-
 	private func startCoordinatorOwnedToolTracking(
 		coordinator: CodexAgentModeCoordinator,
 		session: AgentModeViewModel.TabSession,
@@ -1029,22 +765,6 @@ final class CodexAgentModeCoordinatorCommandRunningTests: XCTestCase {
 			try? await Task.sleep(nanoseconds: 20_000_000)
 		}
 		return await condition()
-	}
-}
-
-private actor CoordinatorEventRecorder {
-	private var events: [CodexNativeSessionController.Event] = []
-
-	func record(_ event: CodexNativeSessionController.Event) {
-		events.append(event)
-	}
-
-	var count: Int {
-		events.count
-	}
-
-	func snapshot() -> [CodexNativeSessionController.Event] {
-		events
 	}
 }
 

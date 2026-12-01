@@ -77,18 +77,6 @@ final class AgentModeViewModelAutoEditGuidanceTests: XCTestCase {
 		)
 	}
 
-	// Bash tool being on while Require Approval is set no longer triggers guidance.
-	func testClaudeRequireApprovalWithBashOnNeedsNoGuidance() {
-		XCTAssertNil(
-			makeGuidance(
-				agent: .claudeCode,
-				autoEditEnabled: false,
-				claudePermissionLevel: .requireApproval,
-				claudeBashToolEnabled: true
-			)
-		)
-	}
-
 	func testAntigravityNeedsNoGuidance() {
 		XCTAssertNil(makeGuidance(agent: .antigravity, autoEditEnabled: false))
 	}

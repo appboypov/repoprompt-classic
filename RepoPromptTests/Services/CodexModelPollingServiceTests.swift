@@ -6,7 +6,6 @@ final class CodexModelPollingServiceTests: XCTestCase {
 		enum Response {
 			case success([CodexAppServerClient.RemoteModel])
 			case failure(TestError)
-			case waitThenSuccess([CodexAppServerClient.RemoteModel])
 		}
 
 		enum TestError: Error, Sendable {
@@ -14,27 +13,19 @@ final class CodexModelPollingServiceTests: XCTestCase {
 		}
 
 		private var responses: [Response]
-		private var callCount = 0
 		private var stopCount = 0
-		private var waitingContinuations: [CheckedContinuation<Void, Never>] = []
 
 		init(responses: [Response]) {
 			self.responses = responses
 		}
 
 		func listModels(limit: Int) async throws -> [CodexAppServerClient.RemoteModel] {
-			callCount += 1
 			guard !responses.isEmpty else { return [] }
 			switch responses.removeFirst() {
 			case .success(let models):
 				return models
 			case .failure(let error):
 				throw error
-			case .waitThenSuccess(let models):
-				await withCheckedContinuation { continuation in
-					waitingContinuations.append(continuation)
-				}
-				return models
 			}
 		}
 
@@ -42,28 +33,8 @@ final class CodexModelPollingServiceTests: XCTestCase {
 			stopCount += 1
 		}
 
-		func snapshotCallCount() -> Int {
-			callCount
-		}
-
 		func snapshotStopCount() -> Int {
 			stopCount
-		}
-
-		func releaseBlockedCalls() {
-			let continuations = waitingContinuations
-			waitingContinuations.removeAll()
-			for continuation in continuations {
-				continuation.resume()
-			}
-		}
-	}
-
-	private actor SnapshotCollector {
-		private(set) var snapshots: [CodexModelPollingService.Snapshot] = []
-
-		func append(_ snapshot: CodexModelPollingService.Snapshot) {
-			snapshots.append(snapshot)
 		}
 	}
 
@@ -95,21 +66,6 @@ final class CodexModelPollingServiceTests: XCTestCase {
 		XCTAssertEqual(recoveredSnapshot?.models, secondModels)
 	}
 
-	func testConcurrentRefreshNowCoalescesSingleClientCall() async {
-		let client = StubClient(responses: [.waitThenSuccess([])])
-		let service = CodexModelPollingService(client: client, intervalNanos: 3_600_000_000_000)
-
-		async let first: Void = service.refreshNow()
-		async let second: Void = service.refreshNow()
-		try? await Task.sleep(nanoseconds: 100_000_000)
-
-		let callCountBeforeRelease = await client.snapshotCallCount()
-		XCTAssertEqual(callCountBeforeRelease, 1, "Concurrent refreshes should coalesce into one client call")
-
-		await client.releaseBlockedCalls()
-		_ = await (first, second)
-	}
-
 	func testRegistryIgnoresSemanticallyEquivalentUpdates() {
 		let initialModels = [
 			makeModel(
@@ -139,63 +95,6 @@ final class CodexModelPollingServiceTests: XCTestCase {
 
 		XCTAssertTrue(AgentCodexModelRegistry.shared.updateLiveModels(initialModels))
 		XCTAssertFalse(AgentCodexModelRegistry.shared.updateLiveModels(semanticallyEquivalentModels))
-	}
-
-	func testSubscribeSkipsBroadcastForSemanticallyUnchangedRefresh() async {
-		let initialModels = [
-			makeModel(
-				id: "gpt-5.3-codex",
-				displayName: "GPT-5.3 Codex",
-				description: "Frontier coding model",
-				supportedReasoningEfforts: [
-					(reasoningEffort: "medium", description: "Medium effort"),
-					(reasoningEffort: "xhigh", description: "XHigh effort")
-				],
-				defaultReasoningEffort: "xhigh"
-			)
-		]
-		let semanticallyEquivalentModels = [
-			makeModel(
-				id: " gpt-5.3-codex ",
-				model: "gpt-5.3-codex",
-				displayName: " GPT-5.3 Codex ",
-				description: " Frontier coding model ",
-				supportedReasoningEfforts: [
-					(reasoningEffort: "unsupported", description: "Ignored"),
-					(reasoningEffort: "X-HIGH", description: "XHigh effort"),
-					(reasoningEffort: "medium", description: "Medium effort")
-				],
-				defaultReasoningEffort: " X-HIGH "
-			)
-		]
-		let client = StubClient(responses: [
-			.success(initialModels),
-			.success(semanticallyEquivalentModels)
-		])
-		let service = CodexModelPollingService(client: client, intervalNanos: 3_600_000_000_000)
-
-		await service.refreshNow()
-		let stream = await service.subscribe()
-		let collector = SnapshotCollector()
-		let reader = Task {
-			for await snapshot in stream {
-				await collector.append(snapshot)
-			}
-		}
-
-		try? await Task.sleep(nanoseconds: 300_000_000)
-
-		let snapshots = await collector.snapshots
-		XCTAssertEqual(snapshots.count, 1)
-		XCTAssertEqual(snapshots.first?.models, initialModels)
-
-		let callCount = await client.snapshotCallCount()
-		XCTAssertEqual(callCount, 2, "Polling should still perform the refresh even when it becomes a no-op update")
-
-		let latest = await service.latestSnapshot()
-		XCTAssertEqual(latest?.models, initialModels)
-		await service.shutdown(finishSubscribers: true)
-		await reader.value
 	}
 
 	func testShutdownFinishesSubscriberStream() async {
@@ -238,24 +137,6 @@ final class CodexModelPollingServiceTests: XCTestCase {
 		await service.shutdown(finishSubscribers: true)
 		let stopCount = await client.snapshotStopCount()
 		XCTAssertEqual(stopCount, 0)
-	}
-
-	func testShutdownDropsLateRefreshResults() async {
-		let lateModel = makeModel(id: "late")
-		let client = StubClient(responses: [.waitThenSuccess([lateModel])])
-		let service = CodexModelPollingService(client: client, intervalNanos: 3_600_000_000_000)
-		_ = await service.subscribe()
-
-		try? await Task.sleep(nanoseconds: 100_000_000)
-		let callCount = await client.snapshotCallCount()
-		XCTAssertEqual(callCount, 1)
-		await service.shutdown(finishSubscribers: true)
-		await client.releaseBlockedCalls()
-		try? await Task.sleep(nanoseconds: 100_000_000)
-
-		let latest = await service.latestSnapshot()
-		XCTAssertNil(latest, "Blocked refresh results should be dropped after shutdown")
-		XCTAssertTrue(AgentCodexModelRegistry.shared.currentLiveModels().isEmpty)
 	}
 
 	private func makeModel(

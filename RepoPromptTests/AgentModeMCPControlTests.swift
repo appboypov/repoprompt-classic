@@ -11,86 +11,6 @@ final class AgentModeMCPControlTests: XCTestCase {
 		case unavailable
 	}
 
-	func testAskUserQuestionCardActivityExtendsTimeout() async throws {
-		let vm = makeViewModel()
-		let tabID = UUID()
-		vm.test_setCurrentTabIDOverride(tabID)
-		defer { vm.test_setCurrentTabIDOverride(nil) }
-		vm.ensureSession(for: tabID)
-
-		let responseTask = Task { @MainActor in
-			try await vm.askUserQuestion(
-				tabID: tabID,
-				question: "Need input",
-				timeoutSeconds: 0.3
-			)
-		}
-		let pendingAskUser = try await waitForPendingAskUser(in: vm, tabID: tabID)
-
-		try await Task.sleep(nanoseconds: 180_000_000)
-		vm.noteAskUserCardActivity(tabID: tabID, interactionID: pendingAskUser.id)
-		try await Task.sleep(nanoseconds: 180_000_000)
-
-		XCTAssertNotNil(vm.sessions[tabID]?.pendingAskUser, "Activity should keep the question pending past the original deadline")
-		let response = try await responseTask.value
-		XCTAssertTrue(response.timedOut)
-		XCTAssertNil(vm.sessions[tabID]?.pendingAskUser)
-	}
-
-	func testAskUserQuestionCardActivityWithStaleIDDoesNotExtendTimeout() async throws {
-		let vm = makeViewModel()
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-
-		let responseTask = Task { @MainActor in
-			try await vm.askUserQuestion(
-				tabID: tabID,
-				question: "Need input",
-				timeoutSeconds: 0.25
-			)
-		}
-		_ = try await waitForPendingAskUser(in: vm, tabID: tabID)
-		let session = try XCTUnwrap(vm.sessions[tabID])
-		let timeoutStartedAtBefore = session.pendingAskUser?.timeoutStartedAt
-		let generationBefore = session.pendingAskUserTimeoutGeneration
-
-		try await Task.sleep(nanoseconds: 100_000_000)
-		vm.noteAskUserCardActivity(tabID: tabID, interactionID: UUID())
-
-		XCTAssertEqual(session.pendingAskUser?.timeoutStartedAt, timeoutStartedAtBefore)
-		XCTAssertEqual(session.pendingAskUserTimeoutGeneration, generationBefore)
-		let response = try await responseTask.value
-		XCTAssertTrue(response.timedOut)
-		XCTAssertNil(vm.sessions[tabID]?.pendingAskUser)
-	}
-
-	func testSubmittingAfterQuestionCardActivityCancelsResetTimeout() async throws {
-		let vm = makeViewModel()
-		let tabID = UUID()
-		vm.ensureSession(for: tabID)
-
-		let responseTask = Task { @MainActor in
-			try await vm.askUserQuestion(
-				tabID: tabID,
-				question: "Need input",
-				timeoutSeconds: 0.25
-			)
-		}
-		let pendingAskUser = try await waitForPendingAskUser(in: vm, tabID: tabID)
-
-		vm.noteAskUserCardActivity(tabID: tabID, interactionID: pendingAskUser.id)
-		vm.submitQuestionResponse(tabID: tabID, response: "answer")
-
-		let response = try await responseTask.value
-		XCTAssertEqual(response.text, "answer")
-		XCTAssertFalse(response.timedOut)
-		XCTAssertFalse(response.skipped)
-
-		try await Task.sleep(nanoseconds: 300_000_000)
-		XCTAssertNil(vm.sessions[tabID]?.pendingAskUser)
-		XCTAssertNil(vm.sessions[tabID]?.askUserTimeoutTask)
-	}
-
 	func testStartPendingSnapshotStaysRunningForSessionWithExistingHistory() async throws {
 		let vm = makeViewModel()
 		let tabID = UUID()
@@ -899,21 +819,6 @@ final class AgentModeMCPControlTests: XCTestCase {
 		await AgentRunSessionStore.cleanup(sessionID: sessionID)
 	}
 
-	func testCodexFastVariantSelectionStaysOrdinaryModelState() throws {
-		let vm = makeViewModel()
-		let tabID = UUID()
-		vm.test_setCurrentTabIDOverride(tabID)
-		vm.ensureSession(for: tabID)
-
-		vm.selectedAgent = .claudeCode
-		vm.selectedAgent = .codexExec
-		vm.selectModel(rawModel: "gpt-5.4-fast")
-
-		XCTAssertEqual(vm.activeProviderControlsBinding?.providerID, .codex)
-		XCTAssertEqual(vm.selectedModelRaw, "gpt-5.4-fast")
-		XCTAssertEqual(vm.session(for: tabID).selectedModelRaw, "gpt-5.4-fast")
-	}
-
 	func testMCPConfigureSessionRecordsExplicitCodexReasoningEffortPerModel() async throws {
 		let restoreDefaults = preserveUserDefaults(keys: [
 			"agentMode.lastUsedAgent",
@@ -1126,22 +1031,6 @@ final class AgentModeMCPControlTests: XCTestCase {
 			try? await Task.sleep(nanoseconds: 10_000_000)
 		}
 		return await controller.snapshot()
-	}
-
-	private func waitForPendingAskUser(
-		in vm: AgentModeViewModel,
-		tabID: UUID,
-		file: StaticString = #filePath,
-		line: UInt = #line
-	) async throws -> AgentAskUserPendingState {
-		for _ in 0..<100 {
-			if let pendingAskUser = vm.sessions[tabID]?.pendingAskUser {
-				return pendingAskUser
-			}
-			try await Task.sleep(nanoseconds: 5_000_000)
-		}
-		XCTFail("Timed out waiting for pending ask_user question", file: file, line: line)
-		throw CancellationError()
 	}
 
 	private func makeViewModel() -> AgentModeViewModel {

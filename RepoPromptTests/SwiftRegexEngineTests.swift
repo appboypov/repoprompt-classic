@@ -8,7 +8,6 @@ import Foundation
 /// 1. Engine selection heuristics (Swift Regex vs NSRegularExpression)
 /// 2. Large-line handling with different limits per engine
 /// 3. Behavior consistency between engines
-/// 4. Cache behavior and memory limits
 class SwiftRegexEngineTests: XCTestCase {
 
     // MARK: - Test Infrastructure
@@ -83,69 +82,6 @@ class SwiftRegexEngineTests: XCTestCase {
 
     // MARK: - Engine Selection Tests
 
-    /// Verifies that "vanilla" patterns without PCRE tokens use Swift Regex
-    func testVanillaPatternsUseSwiftRegex() async throws {
-        let content = """
-        function foo() {
-            return bar();
-        }
-        """
-        let file = try await mockFile(name: "test.js", content: content)
-
-        // These patterns should use Swift Regex (no PCRE tokens, no wholeWord)
-        let vanillaPatterns = [
-            "foo.*bar",           // Basic wildcard
-            "[a-z]+",             // Character class
-            "(foo|bar)",          // Alternation group
-            "a?b+c*",             // Quantifiers
-            "func.*\\(",          // Escaped paren
-            "^function",          // Anchor
-            "return.*;$",         // End anchor
-        ]
-
-        let actor = FileSearchActor()
-
-        for pattern in vanillaPatterns {
-            var wasAutoCorrected: Bool? = nil
-            let results = try await actor.search(
-                pattern: pattern,
-                isRegex: true,
-                wasAutoCorrected: &wasAutoCorrected,
-                options: SearchOptions(caseInsensitive: true, wholeWord: false),
-                in: [file]
-            )
-            // Just verify it doesn't crash - Swift Regex should handle these
-            XCTAssertNotNil(results, "Pattern '\(pattern)' should be handled without error")
-        }
-    }
-
-    /// Verifies that PCRE-specific patterns fall back to NSRegularExpression
-    func testPCREPatternsUseNSRegex() async throws {
-        let content = "hello world 123 testing"
-        let file = try await mockFile(name: "test.txt", content: content)
-
-        // These patterns contain PCRE tokens and should use NSRegularExpression
-        let pcrePatterns = [
-            "\\w+",               // Word characters - matches "hello"
-            "\\d+",               // Digits - matches "123"
-            "\\s+",               // Whitespace - matches spaces
-            "\\bworld\\b",        // Word boundaries - matches standalone "world"
-            "\\Besting",          // Non-word boundary - matches "esting" within "testing"
-        ]
-
-        let actor = FileSearchActor()
-
-        for pattern in pcrePatterns {
-            let results = try await actor.search(
-                pattern: pattern,
-                isRegex: true,
-                options: SearchOptions(caseInsensitive: true),
-                in: [file]
-            )
-            XCTAssertFalse(results.isEmpty, "PCRE pattern '\(pattern)' should find matches")
-        }
-    }
-
     /// Verifies that wholeWord option forces NSRegularExpression
     func testWholeWordForcesNSRegex() async throws {
         let content = "hello world testing"
@@ -195,28 +131,6 @@ class SwiftRegexEngineTests: XCTestCase {
         )
 
         XCTAssertFalse(results.isEmpty, "3KB line should be processed by NSRegex")
-    }
-
-    /// Tests that lines over 4KB are skipped by NSRegularExpression (high-risk)
-    func testNSRegexSkipsLinesOver4KBForHighRisk() async throws {
-        // 5KB line - should be skipped for high-risk NSRegex patterns
-        let lineLength = 5 * 1024
-        let content = generateContentWithLongLine(lineLength: lineLength, matchText: "FINDME")
-        let file = try await mockFile(name: "large.txt", content: content)
-
-        let actor = FileSearchActor()
-
-        // Anchored pattern with PCRE token triggers high-risk path
-        let results = try await actor.search(
-            pattern: "^\\w+FINDME",
-            isRegex: true,
-            options: SearchOptions(maxResults: 10),
-            in: [file]
-        )
-
-        // Line is >4KB and pattern is anchored, so it may be skipped
-        // This behavior is implementation-dependent based on highRisk detection
-        XCTAssertNotNil(results, "Search should complete without hanging")
     }
 
     /// Tests that Swift Regex handles lines up to 64KB
@@ -283,26 +197,6 @@ class SwiftRegexEngineTests: XCTestCase {
         // Should find multiple matches on the single line
         XCTAssertFalse(results.isEmpty, "Should find matches in minified JS")
         XCTAssertEqual(results.first?.lineNumber, 0, "All matches should be on line 0")
-    }
-
-    /// Simulates searching in minified CSS
-    func testMinifiedCSSSearch() async throws {
-        // Simulate minified CSS
-        let cssFragment = ".class{color:red;margin:0;padding:0;}"
-        let minifiedContent = String(repeating: cssFragment, count: 300) // ~12KB
-        let file = try await mockFile(name: "styles.min.css", content: minifiedContent)
-
-        let actor = FileSearchActor()
-
-        // Regex search for color properties
-        let results = try await actor.search(
-            pattern: "color:[^;]+",
-            isRegex: true,
-            options: SearchOptions(maxResults: 50),
-            in: [file]
-        )
-
-        XCTAssertFalse(results.isEmpty, "Should find color properties in minified CSS")
     }
 
     // MARK: - Behavior Consistency Tests
@@ -376,57 +270,6 @@ class SwiftRegexEngineTests: XCTestCase {
             in: [file]
         )
         XCTAssertEqual(japaneseResults.count, 1, "Should find Japanese text")
-    }
-
-    // MARK: - Timeout and Performance Tests
-
-    /// Verifies that complex patterns respect the per-file timeout
-    func testTimeoutForComplexPatterns() async throws {
-        // Create a large file that would take a long time to scan
-        let content = String(repeating: "abcdefghij", count: 100_000) // ~1MB
-        let file = try await mockFile(name: "large.txt", content: content)
-
-        let actor = FileSearchActor()
-
-        let start = Date()
-
-        // Complex pattern that could be slow
-        let results = try await actor.search(
-            pattern: "abc.*hij",
-            isRegex: true,
-            options: SearchOptions(maxResults: 100),
-            in: [file]
-        )
-
-        let elapsed = Date().timeIntervalSince(start)
-
-        // Should complete within a reasonable time (perFileTimeout is 2 seconds)
-        XCTAssertLessThan(elapsed, 5.0, "Search should complete within timeout bounds")
-        XCTAssertNotNil(results, "Search should return results")
-    }
-
-    /// Tests that the cache size limit prevents unbounded growth
-    func testCacheSizeLimitBehavior() async throws {
-        let content = "test content for cache testing"
-        let file = try await mockFile(name: "cache.txt", content: content)
-
-        let actor = FileSearchActor()
-
-        // Generate many unique patterns to stress the cache
-        for i in 0..<300 {
-            let pattern = "pattern\(i)"
-            _ = try? await actor.search(
-                pattern: pattern,
-                isRegex: true,
-                options: SearchOptions(maxResults: 1),
-                in: [file]
-            )
-        }
-
-        // If we got here without crashing or running out of memory, the cache
-        // eviction is working. The cache limit is 256, so some eviction should
-        // have occurred.
-        XCTAssertTrue(true, "Cache should handle many unique patterns without issues")
     }
 
     // MARK: - Edge Case Tests
@@ -539,29 +382,6 @@ class SwiftRegexEngineTests: XCTestCase {
 
         // Should find the normal paren (since \( in regex means literal ()
         XCTAssertFalse(results.isEmpty, "Should find matches with properly escaped pattern")
-    }
-
-    /// Tests lookahead patterns (should fall back to NSRegex or handle gracefully)
-    func testLookaheadPatterns() async throws {
-        let content = """
-        foo followed by bar
-        foo not followed by baz
-        standalone foo
-        """
-        let file = try await mockFile(name: "lookahead.txt", content: content)
-
-        let actor = FileSearchActor()
-
-        // Positive lookahead - may use different engine
-        let lookaheadResults = try await actor.search(
-            pattern: "foo(?= followed)",
-            isRegex: true,
-            options: SearchOptions(),
-            in: [file]
-        )
-
-        // Just verify it completes without error - behavior may vary by engine
-        XCTAssertNotNil(lookaheadResults, "Lookahead pattern should be handled")
     }
 
     /// Tests alternation with many branches

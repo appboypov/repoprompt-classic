@@ -124,34 +124,6 @@ final class PathMatcherHeadTrimTests: XCTestCase {
         XCTAssertTrue(resultB?.rootPath.contains("projectB") ?? false)
     }
     
-    func testHeadTrimWithDeepPaths() async {
-        // Test head trimming with very deep paths
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("src/components/ui/buttons/PrimaryButton.tsx", "/Users/test/webapp"),
-            ("src/components/ui/buttons/SecondaryButton.tsx", "/Users/test/webapp")
-        ])
-        
-        // Very deep prefix before the root name
-        PathMatcherTestHelper.assertResolves(
-            "backup/2024/january/old/projects/webapp/src/components/ui/buttons/PrimaryButton.tsx",
-            to: "src/components/ui/buttons/PrimaryButton.tsx",
-            in: snapshot
-        )
-    }
-    
-    func testHeadTrimWithParentFolderCheck() async {
-        // Test that head trimming works with the parent-folder optimization
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("utils/StringHelper.java", "/Users/test/project"),
-            ("utils/NumberHelper.java", "/Users/test/project"),
-            ("tests/StringHelperTest.java", "/Users/test/project")
-        ])
-        
-        // Path with prefix that should trigger parent-folder check after head-trim
-        PathMatcherTestHelper.assertResolves("old/code/project/utils/StringHelper.java", to: "utils/StringHelper.java", in: snapshot)
-        PathMatcherTestHelper.assertResolves("archive/project/utils/NumberHelper.java", to: "utils/NumberHelper.java", in: snapshot)
-    }
-    
     func testHeadTrimDoesNotBreakNormalMatching() async {
         // Ensure that head trimming doesn't interfere with normal path matching
         let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [

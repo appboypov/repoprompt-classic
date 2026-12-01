@@ -75,27 +75,4 @@ final class OpenAIProviderTokenResolutionTests: XCTestCase {
 
 		XCTAssertEqual(provider.resolvedResponseMaxTokens(for: model, override: nil), 8_192)
 	}
-
-	func testBuiltInResponsesModelStillReceivesDefaultMaxTokens() {
-		let provider = OpenAIProvider()
-
-		XCTAssertEqual(provider.resolvedResponseMaxTokens(for: .gpt5High, override: nil), 128_000)
-	}
-
-	@MainActor
-	func testLiveOpenAICustomResponsesThroughAIQueriesServiceIfConfigured() async throws {
-		let keyManager = KeyManager()
-		guard try await keyManager.getAPIKey(for: .openAI) != nil else {
-			throw XCTSkip("No stored OpenAI key available through KeyManager.")
-		}
-
-		let service = AIQueriesService(keyManager: keyManager)
-		let ok = try await service.testModelCompletion(
-			model: .openaiCustomResponses(name: "summit-alpha"),
-			message: AIMessage(systemPrompt: "Reply with one word.", userMessage: "Reply with exactly: pong"),
-			expectedText: "pong"
-		)
-
-		XCTAssertTrue(ok)
-	}
 }

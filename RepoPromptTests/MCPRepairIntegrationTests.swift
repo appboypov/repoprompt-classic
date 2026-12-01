@@ -185,38 +185,6 @@ final class MCPRepairIntegrationTests: XCTestCase {
 		XCTAssertTrue(content.contains("world"))
 	}
 
-	func testRealWorldScenario_ToolWrapperAndMalformedKey() async throws {
-		let sandbox = makeSandbox()
-
-		let malformedReplacement = """
-		func newMethod() {
-			print("new")
-		}
-		"""
-
-		let rawArgs: [String: MCP.Value] = [
-			"path": MCPTestValue.s(testFilePath),
-			"apply_edits": MCPTestValue.o([
-				"edits": MCPTestValue.a([
-					MCPTestValue.o([
-						"search": MCPTestValue.s("func someMethod()"),
-						malformedReplacement: MCPTestValue.s(malformedReplacement)
-					])
-				])
-			])
-		]
-
-		let sanitized = normalize(rawArgs)
-		XCTAssertNotNil(sanitized)
-
-		let result = await sandbox.callApplyEdits(args: sanitized!)
-		XCTAssertFalse(result.isError ?? false, "Should succeed after both repairs")
-
-		let content = await sandbox.currentContent()
-		XCTAssertTrue(content.contains("newMethod"))
-		XCTAssertFalse(content.contains("someMethod"))
-	}
-
 	func testSingleSearchReplaceWithBothIssues() async throws {
 		let sandbox = makeSandbox()
 

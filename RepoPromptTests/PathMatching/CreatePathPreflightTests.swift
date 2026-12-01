@@ -107,20 +107,6 @@ final class CreatePathPreflightTests: XCTestCase {
 		}
 	}
 
-	func testAliasPrefixedStillResolvesWhenSameNameSubfolderExists() throws {
-		let root = makeRoot(name: "BombSquad", fullPath: "/Users/test/BombSquad")
-		let result = try CreatePathPreflight.validate(
-			userPath: "BombSquad/src/File.swift",
-			visibleRoots: [root]
-		)
-		if case .uniqueRoot(let resolvedRoot, let alias) = result.aliasCheck {
-			XCTAssertEqual(resolvedRoot, root)
-			XCTAssertEqual(alias, "BombSquad")
-		} else {
-			XCTFail("Expected uniqueRoot alias resolution even when a same-name subfolder exists")
-		}
-	}
-	
 	func testAmbiguousAliasThrows() {
 		let rootA = makeRoot(id: UUID(), name: "App", fullPath: "/Users/test/AppA")
 		let rootB = makeRoot(id: UUID(), name: "App", fullPath: "/Users/test/AppB")

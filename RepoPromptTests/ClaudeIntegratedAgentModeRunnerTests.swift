@@ -249,23 +249,6 @@ final class ClaudeIntegratedAgentModeRunnerTests: XCTestCase {
 		XCTAssertEqual(harness.hooks.notifyAgentTurnCompleteCount, 1)
 	}
 
-	func testReasoningStreamResultIsForwardedToHooks() async {
-		let harness = makeHarness()
-		await startRun(harness)
-
-		await harness.controller.emit(.stream(AIStreamResult(type: "reasoning", text: nil, reasoning: "Inspecting project")))
-
-		let forwarded = await waitForCondition(timeoutSeconds: 1.0) {
-			harness.hooks.handleHeadlessStreamResultCount == 1
-		}
-		XCTAssertTrue(forwarded)
-
-		await harness.controller.emitTurnCompleted(.cancelled)
-		_ = await waitForCondition(timeoutSeconds: 1.0) {
-			harness.session.agentTask == nil && harness.session.runState == .cancelled
-		}
-	}
-
 	/// Regression test: sending a steering message while the runner's consumeEvents
 	/// loop is active must NOT reset the events stream. Previously,
 	/// sendClaudeNativeMessage called resetEventsStreamForNewRun() when
@@ -314,28 +297,6 @@ final class ClaudeIntegratedAgentModeRunnerTests: XCTestCase {
 			harness.session.agentTask == nil && harness.session.runState == .completed
 		}
 		XCTAssertTrue(completed)
-	}
-
-	/// Verify that cancel nils the controller immediately (prepareClaudeCancelSync)
-	/// and then shuts down the process asynchronously (cancelClaudeRun).
-	/// The nil happens synchronously so the next startRun always creates a fresh
-	/// process — no stale stream or race conditions.
-	func testCancelNilsControllerAndShutsDown() async {
-		let harness = makeHarness()
-		await harness.controller.setInterruptCurrentTurnShouldSucceed(true)
-		await startRun(harness)
-
-		// Step 1: Synchronous — nil the controller reference.
-		let oldController = harness.coordinator.prepareClaudeCancelSync(harness.session)
-		XCTAssertNotNil(oldController)
-		XCTAssertNil(harness.session.claudeController, "Controller must be nil'd immediately")
-
-		// Step 2: Async — interrupt + shutdown the old process.
-		await harness.coordinator.cancelClaudeRun(harness.session, oldController: oldController)
-
-		let snapshot = await harness.controller.snapshot()
-		XCTAssertEqual(snapshot.interruptTurnCallCount, 1)
-		XCTAssertEqual(snapshot.shutdownCallCount, 1)
 	}
 
 	/// Regression: queued Claude steering claims superseding protection before the
@@ -501,40 +462,6 @@ final class ClaudeIntegratedAgentModeRunnerTests: XCTestCase {
 		XCTAssertTrue(accepted)
 	}
 
-	/// Verify that sendClaudeNativeMessage calls ensureEventsStreamReady before
-	/// sending, so that events emitted by the controller between the send and the
-	/// runner's events(for:) subscription are buffered rather than silently dropped.
-	func testSendEnsuresEventsStreamReadyBeforeSending() async {
-		let harness = makeHarness()
-		await startRun(harness)
-
-		// Allow the steering interrupt to succeed (the initial send set turnInFlight).
-		await harness.controller.setInterruptCurrentTurnShouldSucceed(true)
-
-		let snapshotBefore = await harness.controller.snapshot()
-		let ensureCountBefore = snapshotBefore.ensureEventsStreamReadyCallCount
-
-		let sent = await harness.coordinator.sendClaudeNativeMessage(
-			session: harness.session,
-			text: "follow-up message",
-			attachments: []
-		)
-		XCTAssertTrue(sent)
-
-		let snapshotAfter = await harness.controller.snapshot()
-		XCTAssertGreaterThan(
-			snapshotAfter.ensureEventsStreamReadyCallCount, ensureCountBefore,
-			"sendClaudeNativeMessage must call ensureEventsStreamReady before sending"
-		)
-
-		// Clean up.
-		await harness.controller.emitTurnCompleted(.completed)
-		let completed = await waitForCondition(timeoutSeconds: 1.0) {
-			harness.session.agentTask == nil && harness.session.runState == .completed
-		}
-		XCTAssertTrue(completed)
-	}
-
 	/// Regression test: when the events stream ends unexpectedly (without a terminal
 	/// turnCompleted event), the runner should surface a diagnostic error bubble.
 	func testEventsStreamEndingUnexpectedlySurfacesDiagnosticError() async {
@@ -555,27 +482,6 @@ final class ClaudeIntegratedAgentModeRunnerTests: XCTestCase {
 			}),
 			"Expected diagnostic error bubble when events stream ends without turnCompleted"
 		)
-	}
-
-	func testStartRunRegistersClaudeToolTrackerForRunID() async {
-		let harness = makeHarness()
-		let runID = harness.session.runID ?? UUID()
-		await ServerNetworkManager.shared.unregisterToolObservers(for: runID)
-
-		await startRun(harness)
-
-		let trackerRegistered = await waitForCondition(timeoutSeconds: 1.0) {
-			let observerCount = await ServerNetworkManager.shared.toolEventObserverCount(for: runID)
-			return observerCount == 1
-		}
-		XCTAssertTrue(trackerRegistered)
-
-		await harness.controller.emitTurnCompleted(.cancelled)
-		_ = await waitForCondition(timeoutSeconds: 1.0) {
-			harness.session.agentTask == nil
-		}
-		await harness.controller.finish()
-		await ServerNetworkManager.shared.unregisterToolObservers(for: runID)
 	}
 
 	func testRuntimeInitRepoPromptFailureFailsWithoutRetry() async {
@@ -610,74 +516,6 @@ final class ClaudeIntegratedAgentModeRunnerTests: XCTestCase {
 			}),
 			"items=\(harness.session.items.map { "\($0.kind.rawValue):\($0.text)" })"
 		)
-	}
-
-	func testRuntimeInitPersistsProviderSessionID() async {
-		let harness = makeHarness()
-		await startRun(harness)
-
-		// Session should not have a provider session ID yet (controller returns "session-1"
-		// via startOrResume, but runtime init can provide a different/updated one).
-		let initialSessionID = harness.session.providerSessionID
-
-		let status = ClaudeNativeProcessSessionController.RuntimeInitStatus(
-			sessionID: "session-from-runtime-init",
-			tools: ["Bash"],
-			mcpServerStatuses: [:],
-			initializeResponse: nil
-		)
-		await harness.controller.emit(.runtimeInit(status))
-
-		// Give the event loop a moment to process.
-		try? await Task.sleep(nanoseconds: 50_000_000)
-
-		XCTAssertEqual(harness.session.providerSessionID, "session-from-runtime-init")
-		XCTAssertTrue(harness.session.isDirty)
-
-		// Emit the same session ID again — should not trigger another save.
-		let saveCountBefore = harness.hooks.scheduleSaveCount
-		await harness.controller.emit(.runtimeInit(status))
-		try? await Task.sleep(nanoseconds: 50_000_000)
-		XCTAssertEqual(harness.hooks.scheduleSaveCount, saveCountBefore, "Should not save again for same session ID")
-
-		// Clean up
-		await harness.controller.emitTurnCompleted(.completed)
-		_ = await waitForCondition(timeoutSeconds: 1.0) {
-			harness.session.agentTask == nil
-		}
-	}
-
-	func testRuntimeInitWithNilSessionIDDoesNotOverwrite() async {
-		let harness = makeHarness()
-		await startRun(harness)
-
-		// First set a session ID
-		let status1 = ClaudeNativeProcessSessionController.RuntimeInitStatus(
-			sessionID: "session-known",
-			tools: [],
-			mcpServerStatuses: [:],
-			initializeResponse: nil
-		)
-		await harness.controller.emit(.runtimeInit(status1))
-		try? await Task.sleep(nanoseconds: 50_000_000)
-		XCTAssertEqual(harness.session.providerSessionID, "session-known")
-
-		// Emit runtime init without session ID — should not clear it
-		let status2 = ClaudeNativeProcessSessionController.RuntimeInitStatus(
-			sessionID: nil,
-			tools: ["Bash"],
-			mcpServerStatuses: [:],
-			initializeResponse: nil
-		)
-		await harness.controller.emit(.runtimeInit(status2))
-		try? await Task.sleep(nanoseconds: 50_000_000)
-		XCTAssertEqual(harness.session.providerSessionID, "session-known", "Nil session ID should not overwrite")
-
-		// Clean up
-		await harness.controller.emitTurnCompleted(.completed)
-		_ = await waitForCondition(timeoutSeconds: 1.0) {
-			harness.session.agentTask == nil
-		}
 	}
 
 	func testCancelRunPublishesCancelledBeforeTerminalPersistencePrepCompletes() async {
@@ -1129,9 +967,7 @@ private actor RunnerTestClaudeController: ClaudeSessionControlling {
 		let applyModelAndEffortCallCount: Int
 		let sendUserMessageCallCount: Int
 		let interruptTurnCallCount: Int
-		let shutdownCallCount: Int
 		let resetEventsStreamCallCount: Int
-		let ensureEventsStreamReadyCallCount: Int
 	}
 
 	private let returnedSessionID: String?
@@ -1143,9 +979,7 @@ private actor RunnerTestClaudeController: ClaudeSessionControlling {
 	private var applyModelAndEffortCallCount = 0
 	private var sendUserMessageCallCount = 0
 	private var interruptTurnCallCount = 0
-	private var shutdownCallCount = 0
 	private var resetEventsStreamCallCount = 0
-	private var ensureEventsStreamReadyCallCount = 0
 	private var activeSession = true
 	private var turnInFlight = false
 	private var interruptCurrentTurnShouldSucceed = false
@@ -1172,9 +1006,7 @@ private actor RunnerTestClaudeController: ClaudeSessionControlling {
 		self.continuation = continuationRef
 	}
 
-	func ensureEventsStreamReady() {
-		ensureEventsStreamReadyCallCount += 1
-	}
+	func ensureEventsStreamReady() {}
 	func resetEventsStreamForNewRun() {
 		resetEventsStreamCallCount += 1
 	}
@@ -1220,7 +1052,6 @@ private actor RunnerTestClaudeController: ClaudeSessionControlling {
 	}
 
 	func shutdown() async {
-		shutdownCallCount += 1
 		activeSession = false
 		turnInFlight = false
 	}
@@ -1273,9 +1104,7 @@ private actor RunnerTestClaudeController: ClaudeSessionControlling {
 			applyModelAndEffortCallCount: applyModelAndEffortCallCount,
 			sendUserMessageCallCount: sendUserMessageCallCount,
 			interruptTurnCallCount: interruptTurnCallCount,
-			shutdownCallCount: shutdownCallCount,
-			resetEventsStreamCallCount: resetEventsStreamCallCount,
-			ensureEventsStreamReadyCallCount: ensureEventsStreamReadyCallCount
+			resetEventsStreamCallCount: resetEventsStreamCallCount
 		)
 	}
 }

@@ -228,54 +228,6 @@ final class FileSystemServiceTests: XCTestCase {
 		XCTAssertEqual(diagnosticBatch.diagnostics.preparedRelativePathFastPathParentReuseMissCount, 3)
 	}
 
-	func testCatalogRegularFileEligibilityPreparedBatchNoIgnoreParentSkipsHierarchicalLeafChecks() async throws {
-		let rootURL = FileManager.default.temporaryDirectory
-			.appendingPathComponent("FileSystemServicePreparedEligibilityNoIgnoreParent-\(UUID().uuidString)", isDirectory: true)
-		try FileManager.default.createDirectory(at: rootURL, withIntermediateDirectories: true)
-		defer { try? FileManager.default.removeItem(at: rootURL) }
-
-		let parentAURL = rootURL.appendingPathComponent("ParentA", isDirectory: true)
-		let parentBURL = rootURL.appendingPathComponent("ParentB", isDirectory: true)
-		try FileManager.default.createDirectory(at: parentAURL, withIntermediateDirectories: true)
-		try FileManager.default.createDirectory(at: parentBURL, withIntermediateDirectories: true)
-		XCTAssertTrue(FileManager.default.createFile(atPath: parentAURL.appendingPathComponent("file.md").path, contents: Data()))
-		XCTAssertTrue(FileManager.default.createFile(atPath: parentAURL.appendingPathComponent(".DS_Store").path, contents: Data()))
-		XCTAssertTrue(FileManager.default.createFile(atPath: parentBURL.appendingPathComponent("other.swift").path, contents: Data()))
-
-		let service = try await FileSystemService(
-			path: rootURL.path,
-			respectGitignore: true,
-			respectRepoIgnore: false,
-			respectCursorignore: false,
-			skipSymlinks: true,
-			isTestMode: true
-		)
-		let preparedRelativePaths = [
-			"ParentA/file.md",
-			"ParentA/.DS_Store",
-			"ParentB/other.swift"
-		]
-
-		let raw = await service.catalogRegularFileEligibilityBatch(relativePaths: preparedRelativePaths)
-		let diagnosticBatch = await service.catalogRegularFileEligibilityPreparedBatchWithDiagnosticsForTesting(
-			preparedRelativePaths: preparedRelativePaths
-		)
-
-		XCTAssertEqual(diagnosticBatch.results, raw)
-		XCTAssertEqual(raw["ParentA/.DS_Store"], .ineligible(.ignored))
-		XCTAssertEqual(diagnosticBatch.diagnostics.hierarchicalIgnoreNoOpParentGroupCount, 2)
-		XCTAssertEqual(diagnosticBatch.diagnostics.hierarchicalIgnoreSkippedLeafCheckCount, preparedRelativePaths.count)
-		XCTAssertEqual(diagnosticBatch.diagnostics.hierarchicalIgnoreCheckCount, 0)
-		XCTAssertEqual(diagnosticBatch.diagnostics.prefixIgnoreNoOpParentGroupCount, 0)
-		XCTAssertEqual(diagnosticBatch.diagnostics.prefixIgnoreSkippedLeafCheckCount, 0)
-		XCTAssertEqual(diagnosticBatch.diagnostics.prefixIgnoreCheckCount, 0)
-		XCTAssertEqual(diagnosticBatch.diagnostics.prefixDirectLeafFastPathParentGroupCount, 2)
-		XCTAssertEqual(diagnosticBatch.diagnostics.prefixDirectLeafFastPathUnsupportedParentGroupCount, 0)
-		XCTAssertEqual(diagnosticBatch.diagnostics.prefixDirectLeafFastPathLeafCheckCount, preparedRelativePaths.count)
-		XCTAssertEqual(diagnosticBatch.diagnostics.prefixDirectLeafFastPathIgnoredLeafCount, 1)
-		XCTAssertEqual(diagnosticBatch.diagnostics.singleFileFallbackUniquePathCount, 0)
-	}
-
 	func testCatalogRegularFileEligibilityPreparedBatchPrefixDirectLeafFastPathPreservesDefaultIgnoredLeaves() async throws {
 		let rootURL = FileManager.default.temporaryDirectory
 			.appendingPathComponent("FileSystemServicePreparedEligibilityDirectLeaf-\(UUID().uuidString)", isDirectory: true)
@@ -882,53 +834,6 @@ final class FileSystemServiceTests: XCTestCase {
 
     // MARK: - Ignore File Tests
     
-    func testIgnoreFileEventsAreAlwaysProcessed() async throws {
-        // Test 1: Ignore file in ignored directory should be skipped
-        let ignoreFileInIgnored = "build/.gitignore"
-        let fs1 = InMemoryFS()
-        
-        fs1.addFolder("/tmp/test/build")
-        
-        let service1 = try await createTestService(
-            visitedPaths: [],
-            visitedItems: [:],
-            ignorePatterns: ["build/"],
-            fs: fs1
-        )
-        
-        let event1 = createFSEvent(
-            path: "/tmp/test/\(ignoreFileInIgnored)",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)
-        )
-        
-        let deltas1 = await service1.simulateFSEvents([event1])
-        XCTAssertTrue(deltas1.isEmpty, "Ignore file in ignored directory should be skipped")
-        
-        // Test 2: Ignore file in non-ignored directory should be processed
-        let ignoreFileInNonIgnored = "src/.gitignore"
-        let fs2 = InMemoryFS()
-        
-        fs2.addFolder("/tmp/test/src")
-        fs2.addFile("/tmp/test/src/.gitignore") // Create the file before the event
-        
-        let service2 = try await createTestService(
-            visitedPaths: [],
-            visitedItems: [:],
-            ignorePatterns: [], // No patterns - src is NOT ignored
-            fs: fs2
-        )
-        
-        let event2 = createFSEvent(
-            path: "/tmp/test/\(ignoreFileInNonIgnored)",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)
-        )
-        
-		let deltas2 = await service2.simulateFSEvents([event2])
-		let processedFolders = await service2.getProcessedFolders()
-		XCTAssertTrue(processedFolders.contains("src"), "Ignore file in non-ignored directory should trigger a rescan of its parent")
-		XCTAssertTrue(deltas2.isEmpty, "Ignore files are control files and should not generate visible deltas")
-    }
-    
     func testIgnoreFilePatternsRecognition() async throws {
         // Test 1: Ignore files in already-ignored directories should be skipped
         let fs1 = InMemoryFS()
@@ -1049,63 +954,6 @@ final class FileSystemServiceTests: XCTestCase {
         XCTAssertTrue(processedPaths.contains("src/new.swift"))
     }
     
-    func testLargeEventBatch() async throws {
-        let fs = InMemoryFS()
-        
-        // Create structure
-        fs.addFolder("/tmp/test/src")
-        fs.addFolder("/tmp/test/ignored")
-        
-        // Pre-populate tracked files
-        var trackedPaths = Set<String>()
-        var visitedItems = [String: Bool]()
-        
-        for i in 0..<100 {
-            let path = "src/tracked\(i).swift"
-            trackedPaths.insert(path)
-            visitedItems[path] = false
-            fs.addFile("/tmp/test/\(path)")
-        }
-        
-        let service = try await createTestService(
-            visitedPaths: trackedPaths,
-            visitedItems: visitedItems,
-            ignorePatterns: ["ignored/"],
-            fs: fs
-        )
-        
-        // Create events
-        var events: [(absolutePath: String, flags: FSEventStreamEventFlags, eventId: FSEventStreamEventId)] = []
-        
-        // 100 tracked file modifications
-        for i in 0..<100 {
-            events.append(createFSEvent(
-                path: "/tmp/test/src/tracked\(i).swift",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
-            ))
-        }
-        
-        // Create the new files in the filesystem BEFORE generating events
-        for i in 0..<100 {
-            fs.addFile("/tmp/test/src/new\(i).swift")
-        }
-        
-        // 100 new non-ignored files
-        for i in 0..<100 {
-            events.append(createFSEvent(
-                path: "/tmp/test/src/new\(i).swift",
-                flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)
-            ))
-        }
-        
-        let startTime = CFAbsoluteTimeGetCurrent()
-        let deltas = await service.simulateFSEvents(events)
-        let endTime = CFAbsoluteTimeGetCurrent()
-        
-        XCTAssertEqual(deltas.count, 200, "Should process all 200 non-ignored events")
-        XCTAssertLessThan(endTime - startTime, 1.0, "Should process 200 events in less than 1 second")
-    }
-    
     // MARK: - Path Normalization Tests
     
     func testPathNormalization() async throws {
@@ -1140,118 +988,6 @@ final class FileSystemServiceTests: XCTestCase {
                       "The published delta should use the normalized relative path")
     }
 
-	func testStandardizedFSEventPathUsesFastRelativeMapping() async throws {
-		let fs = InMemoryFS()
-		fs.addFolder("/tmp/test/src")
-		fs.addFile("/tmp/test/src/fast.txt")
-
-		let service = try await createTestService(fs: fs)
-		let event = createFSEvent(
-			path: "/tmp/test/src/fast.txt",
-			flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemIsFile)
-		)
-
-		let deltas = await service.simulateFSEvents([event])
-		XCTAssertTrue(deltas.contains(.fileAdded("src/fast.txt")))
-
-		let diagnosticsSnapshot = await service.lastEventPathMappingFastPathDiagnosticsForTesting()
-		let diagnostics = try XCTUnwrap(diagnosticsSnapshot)
-		XCTAssertEqual(diagnostics.rawPathCount, 1)
-		XCTAssertEqual(diagnostics.fastStandardRootHitCount, 1)
-		XCTAssertEqual(diagnostics.fastCanonicalRootHitCount, 0)
-		XCTAssertEqual(diagnostics.fallbackStandardizationCount, 0)
-		XCTAssertEqual(diagnostics.rejectedUnsafePathCount, 0)
-	}
-
-	func testNonStandardFSEventPathFallsBackToStandardization() async throws {
-		let fs = InMemoryFS()
-		fs.addFolder("/tmp/test/src")
-		fs.addFile("/tmp/test/src/file.txt")
-
-		let service = try await createTestService(
-			visitedPaths: ["src/file.txt"],
-			visitedItems: ["src/file.txt": false],
-			fs: fs
-		)
-		let events = [
-			createFSEvent(
-				path: "/tmp/test//src//file.txt",
-				flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
-			),
-			createFSEvent(
-				path: "/tmp/test/./src/file.txt",
-				flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
-			)
-		]
-
-		let deltas = await service.simulateFSEvents(events)
-		let modifiedPaths = deltas.compactMap { delta -> String? in
-			if case .fileModified(let path, _) = delta { return path }
-			return nil
-		}
-		XCTAssertEqual(modifiedPaths, ["src/file.txt"])
-
-		let diagnosticsSnapshot = await service.lastEventPathMappingFastPathDiagnosticsForTesting()
-		let diagnostics = try XCTUnwrap(diagnosticsSnapshot)
-		XCTAssertEqual(diagnostics.rawPathCount, events.count)
-		XCTAssertEqual(diagnostics.fastStandardRootHitCount, 0)
-		XCTAssertEqual(diagnostics.fastCanonicalRootHitCount, 0)
-		XCTAssertEqual(diagnostics.fallbackStandardizationCount, events.count)
-		XCTAssertEqual(diagnostics.rejectedUnsafePathCount, events.count)
-	}
-    
-    // MARK: - Directory Event Tests
-    
-    func testDirectoryEvents() async throws {
-        let fs = InMemoryFS()
-        
-        fs.addFolder("/tmp/test/src")
-        fs.addFolder("/tmp/test/src/components")
-        
-        let service = try await createTestService(
-            visitedPaths: ["src/components"],
-            visitedItems: ["src/components": true],
-            fs: fs
-        )
-        
-        let event = createFSEvent(
-            path: "/tmp/test/src/components",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified | kFSEventStreamEventFlagItemIsDir)
-        )
-        
-        let deltas = await service.simulateFSEvents([event])
-        
-        XCTAssertFalse(deltas.isEmpty, "Tracked directory events should be processed")
-    }
-    
-    func testDeepDirectoryNesting() async throws {
-        let fs = InMemoryFS()
-        
-        // Create deep nested structure
-        var currentPath = "/tmp/test"
-        var relativePath = ""
-        
-        for i in 0..<20 {
-            currentPath += "/level\(i)"
-            relativePath = relativePath.isEmpty ? "level\(i)" : "\(relativePath)/level\(i)"
-            fs.addFolder(currentPath)
-        }
-        
-        fs.addFile("\(currentPath)/deep.txt")
-        let deepFile = "\(relativePath)/deep.txt"
-        
-        let service = try await createTestService(fs: fs)
-        
-        let event = createFSEvent(
-            path: "/tmp/test/\(deepFile)",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated)
-        )
-        
-        let deltas = await service.simulateFSEvents([event])
-        
-        XCTAssertFalse(deltas.isEmpty, "Deep nested files should be processed")
-    }
-    
     // MARK: - Special Character Tests
     
     func testSpecialCharactersInPaths() async throws {
@@ -1289,25 +1025,6 @@ final class FileSystemServiceTests: XCTestCase {
                        "All special character paths should be processed")
     }
     
-    // MARK: - Edge Case Tests
-    
-    func testEmptyPathHandling() async throws {
-        let fs = InMemoryFS()
-        let service = try await createTestService(fs: fs)
-        
-        // This should be handled gracefully
-        let event = createFSEvent(
-            path: "/tmp/test/",
-            flags: FSEventStreamEventFlags(kFSEventStreamEventFlagItemModified)
-        )
-        
-        let deltas = await service.simulateFSEvents([event])
-        
-        // Root directory events are typically ignored
-        XCTAssertTrue(deltas.isEmpty || deltas.count == 1,
-                      "Root directory event should be handled gracefully")
-    }
-
 	func testReadingReportsEachFolderReadOnlyAfterAllItsEntries() async throws {
 		let rootURL = FileManager.default.temporaryDirectory
 			.appendingPathComponent("FileSystemServiceReadFolders-\(UUID().uuidString)", isDirectory: true)

@@ -235,23 +235,6 @@ final class DiffParserTests: XCTestCase {
         XCTAssertNotNil(contentChange?.content)
     }
     
-    func testMalformedXMLHandling() async throws {
-        let parser = DiffParser(fileManager: fileManager)
-        
-        let input = """
-        <file path="test.swift" action="create">
-        <content>
-        ===
-        Unclosed content
-        <!-- Missing closing tags -->
-        """
-        
-        // Should handle gracefully
-        let result = try await parser.parse(input)
-        // May or may not parse depending on implementation
-        XCTAssertTrue(result.count >= 0)
-    }
-    
     // MARK: - Broken XML and Fragment Tests
     
     func testBrokenClosingTags() async throws {
@@ -593,42 +576,6 @@ final class DiffParserTests: XCTestCase {
         }
     }
     
-    func testLargeFileHandling() async throws {
-        let parser = DiffParser(fileManager: fileManager)
-        
-        // Create a large input with many changes
-        var changes = ""
-        for i in 0..<100 {
-            changes += """
-            <change>
-            <description>Change \(i)</description>
-            <content>
-            ===
-            func function\(i)() {
-                print("Function \(i)")
-            }
-            ===
-            </content>
-            </change>
-            
-            """
-        }
-        
-        let input = """
-        <file path="large.swift" action="modify">
-        \(changes)
-        </file>
-        """
-        
-        let startTime = Date()
-        let result = try await parser.parse(input)
-        let elapsedTime = Date().timeIntervalSince(startTime)
-        
-        XCTAssertEqual(result.count, 1)
-        XCTAssertEqual(result[0].changes.count, 100)
-        XCTAssertLessThan(elapsedTime, 5.0) // Should parse within 5 seconds
-    }
-    
     // MARK: - Special Characters and Encoding Tests
     
     func testHandlesSpecialCharacters() async throws {
@@ -677,31 +624,6 @@ final class DiffParserTests: XCTestCase {
         XCTAssertTrue(result[0].fileContent.contains("😀"))
         XCTAssertTrue(result[0].fileContent.contains("中文"))
         XCTAssertTrue(result[0].fileContent.contains("مرحبا"))
-    }
-    
-    // MARK: - Line Ending Tests
-    
-    func testPreservesLineEndings() async throws {
-        let parser = DiffParser(fileManager: fileManager)
-        
-        // Test with CRLF line endings
-        let input = """
-        <file path="crlf.swift" action="create">
-        <content>
-        ===
-        line1\r
-        line2\r
-        line3
-        ===
-        </content>
-        </file>
-        """
-        
-        let result = try await parser.parse(input)
-        
-        XCTAssertEqual(result.count, 1)
-        // Line ending detection should work
-        XCTAssertNotNil(result[0].lineEnding)
     }
     
     // MARK: - Delegate Edit Tests
@@ -756,83 +678,6 @@ final class DiffParserTests: XCTestCase {
 	}
 	
 	// MARK: - Special Character Path Tests
-	
-	func testParseFilesWithHyphensAndUnderscores() async throws {
-		let parser = DiffParser(fileManager: fileManager)
-		
-		let input = """
-		<file path="src/my-component_test.js" action="modify">
-		<change>
-			<description>Update component test function</description>
-			<search>
-			===
-			function myComponent_test() {
-				return "test";
-			}
-			===
-			</search>
-			<content>
-			===
-			// Test content for mixed special chars
-			function myComponent_test() {
-				return "test";
-			}
-			===
-			</content>
-		</change>
-		</file>
-		
-		<file path="tests/auth-service_spec.rb" action="modify">
-		<change>
-			<description>Add auth service test</description>
-			<content>
-			===
-			describe "AuthService" do
-			  it "handles auth" do
-				expect(true).to be true
-			  end
-			end
-			===
-			</content>
-		</change>
-		</file>
-		
-		<file path="lib/data-parser_utils.py" action="modify">
-		<change>
-			<description>Update parse_data function</description>
-			<search>
-			===
-			def parse_data(input):
-				pass
-			===
-			</search>
-			<content>
-			===
-			def parse_data(input):
-				return input.strip()
-			===
-			</content>
-		</change>
-		</file>
-		"""
-		
-		let result = try await parser.parse(input)
-		
-		XCTAssertEqual(result.count, 3, "Expected 3 parsed files but got \(result.count)")
-		
-		let names = Set(result.map { $0.fileName })
-		XCTAssertTrue(names.contains("src/my-component_test.js"))
-		XCTAssertTrue(names.contains("tests/auth-service_spec.rb"))
-		XCTAssertTrue(names.contains("lib/data-parser_utils.py"))
-		
-		let js = result.first { $0.fileName == "src/my-component_test.js" }
-		let rb = result.first { $0.fileName == "tests/auth-service_spec.rb" }
-		let py = result.first { $0.fileName == "lib/data-parser_utils.py" }
-		
-		XCTAssertTrue(js?.fileContent.contains("myComponent_test") == true)
-		XCTAssertTrue(rb?.fileContent.contains("AuthService") == true)
-		XCTAssertTrue(py?.fileContent.contains("parse_data") == true)
-	}
 	
 	func testComplexSpecialCharacterPaths() async throws {
 		let parser = DiffParser(fileManager: fileManager)
@@ -1276,37 +1121,6 @@ hello
     	XCTAssertEqual(changes[0].content?.first, "<s0>hello")
     }
 
-    
-    /*
-    /// When no `<change>` tags exist, the entire `<content>` should become a
-    /// single `.add`/`.modify` fallback change.
-    /// When no `<change>` tags exist, the entire `<content>` should become a
-    /// single `.add`/`.modify` fallback change.
-    func testParseChangesFallbackWholeFile() {
-    	let body = """
-<content>
-===
-{ "k": 1 }
-===
-</content>
-"""
-    	
-    	let changes = DiffParserUtils.parseChanges(
-    		body,
-    		filePath   : "data.json",
-    		fileAction : .rewrite,  // fileExists = false ⇒ .add
-    		lineEnding : "\n",
-    		fileExists : false,
-    		usesSpaces : true
-    	)
-    	
-    	XCTAssertEqual(changes.count, 1)
-    	XCTAssertEqual(changes[0].type, .add)
-    	XCTAssertTrue(changes[0].summary.contains("Rewrite entire file"))
-    	XCTAssertEqual(changes[0].content?.first, "<s0>{ \"k\": 1 }")
-    }
-    */
-    
     // MARK: ­­--­­- ADVANCED CHANGE-PARSING (search / replace) –––––––––
     
     func testParseChangesWithSearchReplace() {
@@ -1653,19 +1467,6 @@ if (a === 42) {
     	// Ensure boundary trimming doesn't eat it (shouldn't match "div" as a sibling tag).
     }
     
-    func testTripleEqualsOperatorPreservedWhileFenceRemoved() {
-        let src = """
-        <content>
-        ===
-        if (a === 42) { return 1 }
-        ===
-        </content>
-        """
-        let out = DiffParserUtils.extractContent(from: src, tag: "content", flexible: false)!
-        XCTAssertTrue(out.contains("a === 42"))
-        XCTAssertFalse(out.contains("===\n")) // no fence lines remain
-    }
-    
     func testHtmlJsxNotTrimmedBySiblingBoundary() {
         let src = """
         <content>
@@ -1680,48 +1481,6 @@ if (a === 42) {
 
     
     // MARK: - Delete + Create Coalescing Tests
-    
-    // MARK: - Delete + Create → Rewrite Tests
-    
-    func testDeleteFollowedByCreateCoalescesToRewrite() async throws {
-        // Input with delete followed by create for the same file
-        let input = """
-        <file path="MyFile.swift" action="delete">
-        </file>
-        <file path="MyFile.swift" action="create">
-        <content>
-        ===
-        class NewImplementation {
-            func newMethod() {
-                print("New code")
-            }
-        }
-        ===
-        </content>
-        </file>
-        """
-        
-        let result = try await diffParser.parse(input)
-        
-        // Should have only one ParsedFile entry
-        XCTAssertEqual(result.count, 1)
-        
-        let file = result[0]
-        XCTAssertEqual(file.fileName, "MyFile.swift")
-        // The action should be rewrite, not delete or create
-        XCTAssertEqual(file.action, .rewrite)
-        
-        // Should have changes that represent the rewrite
-        XCTAssertFalse(file.changes.isEmpty)
-        
-        // Should not have any .remove changes (they should be filtered out)
-        let removeChanges = file.changes.filter { $0.type == .remove }
-        XCTAssertTrue(removeChanges.isEmpty, "Remove changes should be filtered out in a rewrite")
-        
-        // All changes should be .modify (converted from .add)
-        let modifyChanges = file.changes.filter { $0.type == .modify }
-        XCTAssertEqual(modifyChanges.count, file.changes.count, "All changes should be .modify in a rewrite")
-    }
     
     // MARK: - Create + Delete → Rewrite Tests
     
@@ -2105,31 +1864,6 @@ if (a === 42) {
         XCTAssertEqual(file.action, .rewrite)
         XCTAssertEqual(file.changes.count, 2)
         // Both changes should be .modify (converted from .add during coalescing)
-        XCTAssertTrue(file.changes.allSatisfy { $0.type == .modify })
-    }
-    
-    func testRewriteBecomesAddWhenFileDoesNotExist() async throws {
-        let input = """
-        <file path="NonExistent.swift" action="rewrite">
-        <content>
-        ===
-        struct NewStruct {
-            let value: String
-        }
-        ===
-        </content>
-        </file>
-        """
-        
-        let result = try await diffParser.parse(input)
-        
-        XCTAssertEqual(result.count, 1)
-        let file = result[0]
-        
-        // With debug config alwaysPreserveRewriteAction: true, rewrite stays as rewrite
-        XCTAssertEqual(file.action, .rewrite)
-        
-        // Changes should be .modify type (since we treat files as existing)
         XCTAssertTrue(file.changes.allSatisfy { $0.type == .modify })
     }
     

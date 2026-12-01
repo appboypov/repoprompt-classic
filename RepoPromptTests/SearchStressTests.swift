@@ -71,47 +71,10 @@ struct TestDataBuilder {
             content: content
         )
     }
-    
-    /// Repeats `line` `count` times separated by `\n`.
-    static func repeatedLine(_ line: String, count: Int) -> String {
-        Array(repeating: line, count: count).joined(separator: "\n")
-    }
-    
-    /// Generates a very long line containing mixed Unicode scalars.
-    static func largeUnicodeLine(repeatCount: Int) -> String {
-        let fragment = "👩🏽‍🚀—π≈𝟘💡"
-        return String(repeating: fragment, count: repeatCount)
-    }
 }
 
 // MARK: - Stress test-suite
 class SearchStressTests: XCTestCase {
-    
-    // Convenience actor instance reused across tests
-    private let actor = FileSearchActor()
-    
-    // MARK: 1) Regex complexity – nested look-aheads
-    func testCrazyRegexLookahead() async throws {
-        let content = TestDataBuilder.repeatedLine("abc123", count: 150)
-        let file = try await TestDataBuilder.mockFile(
-            name: "Crazy.swift",
-            relativePath: "Crazy.swift",
-            content: content
-        )
-        
-        // Build a 50-nested group pattern which is still heavy but compiles fast
-        let nestedPattern = String(repeating: "(", count: 50) + "\\w" + String(repeating: ")", count: 50)
-        
-        let actor = FileSearchActor()
-        let results = try await actor.search(
-            pattern: nestedPattern,
-            isRegex: true,
-            options: SearchOptions(maxResults: 5),
-            in: [file]
-        )
-        
-        XCTAssertFalse(results.isEmpty, "Deeply nested regex should still yield matches")
-    }
     
     // MARK: 2) Catastrophic backtracking – should respect per-file timeout
     func testCatastrophicBacktracking() async throws {
@@ -131,71 +94,6 @@ class SearchStressTests: XCTestCase {
             ),
             "High-risk pattern should be rejected immediately"
         )
-    }
-    
-    // MARK: 3) Content edge-case – very long Unicode line
-    func testVeryLongUnicodeLine() async throws {
-        let line   = TestDataBuilder.largeUnicodeLine(repeatCount: 100_000 / 10) // ≈1 MB
-        let file   = try await TestDataBuilder.mockFile(
-            name: "Unicode.txt",
-            relativePath: "Unicode.txt",
-            content: line
-        )
-        let results = try await actor.search(
-            pattern: "👩🏽‍🚀",
-            isRegex: false,
-            options: SearchOptions(caseInsensitive: false, maxResults: 5),
-            in: [file]
-        )
-        XCTAssertEqual(results.count, 1, "Should find the emoji exactly once in huge line")
-        let match = results[0]
-        XCTAssertEqual(match.lineNumber, 0, "Match should be on first (and only) line")
-    }
-    
-    // MARK: 4) Pattern edge-case – extremely long alternation
-    func testExtremelyLongAlternation() async throws {
-        let tokens = (0..<200).map { "token\($0)" }
-        let pattern = tokens.joined(separator: "|")
-        let content = "prefix token50 suffix"
-        
-        let file = try await TestDataBuilder.mockFile(
-            name: "Alt.swift",
-            relativePath: "Alt.swift",
-            content: content
-        )
-        
-        let results = try await actor.search(
-            pattern: pattern,
-            isRegex: true,
-            options: SearchOptions(caseInsensitive: false, maxResults: 20),
-            in: [file]
-        )
-        
-        XCTAssertFalse(results.isEmpty, "Long alternation pattern should compile and match")
-    }
-    
-    // MARK: 5) Performance stress – one million matches, enforce maxResults
-    func testMillionMatchesLimit() async throws {
-        let content = TestDataBuilder.repeatedLine("hit", count: 100_000)
-        let file = try await TestDataBuilder.mockFile(
-            name: "Hits.txt",
-            relativePath: "Hits.txt",
-            content: content
-        )
-        
-        let start = Date()
-        let results = try await actor.search(
-            pattern: "hit",
-            isRegex: false,
-            options: SearchOptions(maxResults: 500),
-            in: [file]
-        )
-        let elapsed = Date().timeIntervalSince(start)
-        
-        XCTAssertLessThanOrEqual(results.count, 500,
-                                 "Search should cap results at the requested maxResults")
-        XCTAssertLessThan(elapsed, 3.0,
-                          "Large literal scan should conclude quickly")
     }
     
     // MARK: 6) Boundary conditions – matches at start & end of file

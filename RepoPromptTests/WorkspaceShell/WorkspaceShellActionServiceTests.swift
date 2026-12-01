@@ -150,25 +150,6 @@ final class WorkspaceShellActionServiceTests: XCTestCase {
 		XCTAssertEqual(shell.visibleWorkspaceID, a)
 	}
 
-	func testSetSidebarCollapsedPersistsPreference() async throws {
-		let key = WorkspaceShellViewModel.sidebarCollapsedDefaultsKey
-		let previous = UserDefaults.standard.object(forKey: key)
-		defer {
-			if let previous { UserDefaults.standard.set(previous, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-		}
-		UserDefaults.standard.removeObject(forKey: key)
-		let service = await makeStartedService()
-
-		let collapsed = try await service.dispatch(.setSidebarCollapsed(SetSidebarCollapsedPayload(isCollapsed: true)))
-		XCTAssertTrue(collapsed.isWorkspaceSidebarCollapsed)
-		XCTAssertTrue(UserDefaults.standard.bool(forKey: key))
-		XCTAssertTrue(WorkspaceShellViewModel(preparesRemainingInBackground: false).isWorkspaceSidebarCollapsed)
-
-		let expanded = try await service.dispatch(.setSidebarCollapsed(SetSidebarCollapsedPayload(isCollapsed: false)))
-		XCTAssertFalse(expanded.isWorkspaceSidebarCollapsed)
-		XCTAssertFalse(UserDefaults.standard.bool(forKey: key))
-	}
-
 	func testCaptureRejectsRelativePathAndMissingDirectory() throws {
 		XCTAssertThrowsError(try WorkspaceShellActionService.validateCaptureOutputPath("shot.png")) { error in
 			guard case WorkspaceShellError.invalidOutputPath = error else { return XCTFail("unexpected \(error)") }

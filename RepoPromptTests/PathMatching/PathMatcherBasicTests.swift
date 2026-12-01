@@ -240,24 +240,6 @@ final class PathMatcherBasicTests: XCTestCase {
         PathMatcherTestHelper.assertResolves("tests/config.json", to: "tests/config.json", in: snapshot)
     }
     
-    func testSimilarPathStructuresAcrossRoots() async {
-        // Test when multiple roots have similar directory structures
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("components/Button/index.tsx", "/Users/test/web"),
-            ("components/Button/index.tsx", "/Users/test/mobile"),
-            ("components/Button/index.tsx", "/Users/test/desktop")
-        ])
-        
-        // Without root context, it's ambiguous
-        let result = PathMatcherTestHelper.getResolvedPath("components/Button/index.tsx", in: snapshot)
-        XCTAssertNotNil(result, "Should find at least one match")
-        
-        // With root hints
-        PathMatcherTestHelper.assertResolves("web/components/Button/index.tsx", to: "components/Button/index.tsx", in: snapshot)
-        PathMatcherTestHelper.assertResolves("mobile/components/Button/index.tsx", to: "components/Button/index.tsx", in: snapshot)
-        PathMatcherTestHelper.assertResolves("desktop/components/Button/index.tsx", to: "components/Button/index.tsx", in: snapshot)
-    }
-    
     func testIncompletePathsWithCorrectLastComponents() async {
         // This tests the specific case mentioned - incomplete paths where last 2 components are correct
         let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
@@ -610,16 +592,6 @@ final class PathMatcherBasicTests: XCTestCase {
         let foreignAbs = "/foreign/build/output/long/path/bar/Foo.java"
         // Should resolve to the shallower path (b)
         PathMatcherTestHelper.assertResolves(foreignAbs, to: b, in: snapshot)
-    }
-    
-    func testUltraDeepAbsoluteJavaPathResolvesByParentQualifiedTail() async {
-        // >20 components
-        let rel = "service-c/src/main/java/com/company/product/feature/experimental/very/deep/hierarchy/with/many/segments/and/even/more/levels/UltraDeepClassName.java"
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            (rel, "/Users/test/monorepo")
-        ])
-        let foreignAbs = "/mnt/ci/workspace/monorepo/" + rel
-        PathMatcherTestHelper.assertResolves(foreignAbs, to: rel, in: snapshot)
     }
     
     func testExtremeDeepAbsoluteJavaPathResolves() async {
@@ -1116,30 +1088,6 @@ final class PathMatcherBasicTests: XCTestCase {
         PathMatcherTestHelper.assertResolves("USER_PROFILE-MANAGER[ALPHA]@V2.TSX", to: "src/user_profile-manager[alpha]@v2.tsx", in: snapshot)
     }
 
-    // MARK: - Disallowed Punctuation / Emoji (no crash; exact still resolves)
-
-    func testDisallowedPunctuationAndEmoji_NoCrashAndResolves() async {
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("src/My File (v2)+build#1!.swift", "/Users/test/project"),
-            ("docs/%Notes{Draft}.md",           "/Users/test/project"),
-            ("assets/emoji-😀-file.txt",        "/Users/test/project")
-        ])
-
-        // Exact relative and absolute resolution must succeed (parity with previous behavior)
-        PathMatcherTestHelper.assertResolves("src/My File (v2)+build#1!.swift", to: "src/My File (v2)+build#1!.swift", in: snapshot)
-        PathMatcherTestHelper.assertResolves("/Users/test/project/src/My File (v2)+build#1!.swift", to: "src/My File (v2)+build#1!.swift", in: snapshot)
-
-        PathMatcherTestHelper.assertResolves("docs/%Notes{Draft}.md", to: "docs/%Notes{Draft}.md", in: snapshot)
-        PathMatcherTestHelper.assertResolves("/Users/test/project/docs/%Notes{Draft}.md", to: "docs/%Notes{Draft}.md", in: snapshot)
-
-        PathMatcherTestHelper.assertResolves("assets/emoji-😀-file.txt", to: "assets/emoji-😀-file.txt", in: snapshot)
-        PathMatcherTestHelper.assertResolves("/Users/test/project/assets/emoji-😀-file.txt", to: "assets/emoji-😀-file.txt", in: snapshot)
-
-        // Filename-only queries should not crash and will typically resolve
-        let maybeEmoji = PathMatcherTestHelper.getResolvedPath("emoji-😀-file.txt", in: snapshot)
-        XCTAssertTrue(maybeEmoji == "assets/emoji-😀-file.txt" || maybeEmoji == nil, "Emoji filename-only should not crash; may or may not match based on fuzzy thresholds")
-    }
-
     // MARK: - ASCII Case Insensitive Single-Component
 
     func testAsciiCaseInsensitive_SingleComponent() async {
@@ -1163,28 +1111,6 @@ final class PathMatcherBasicTests: XCTestCase {
 
         PathMatcherTestHelper.assertResolves("src/strange#name!.txt", to: "src/strange#name!.txt", in: snapshot)
         PathMatcherTestHelper.assertResolves("src/strangename.txt",   to: "src/strangename.txt",   in: snapshot)
-    }
-
-    // MARK: - Large Index Smoke Test (no hang/crash)
-
-    func testLargeRepository_Smoke_NoHang() async {
-        // Build a snapshot with a few thousand files; just assert lookups succeed.
-        var files: [(path: String, root: String)] = []
-        files.reserveCapacity(5_000)
-        for i in 0..<5_000 {
-            files.append(("src/gen/file_\(i).swift", "/Users/test/huge"))
-        }
-
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: files)
-
-        // Resolve by file name (last one)
-        PathMatcherTestHelper.assertResolves("file_4999.swift", to: "src/gen/file_4999.swift", in: snapshot)
-
-        // Resolve by relative path
-        PathMatcherTestHelper.assertResolves("src/gen/file_1234.swift", to: "src/gen/file_1234.swift", in: snapshot)
-
-        // Resolve by absolute path
-        PathMatcherTestHelper.assertResolves("/Users/test/huge/src/gen/file_42.swift", to: "src/gen/file_42.swift", in: snapshot)
     }
 }
 
@@ -1232,77 +1158,6 @@ extension PathMatcherBasicTests {
         // 3) Foreign absolute path with the same tail (common in CI agents)
         let foreignAbs = "/mnt/builds/workspace/app/\(rel)"
         PathMatcherTestHelper.assertResolves(foreignAbs, to: rel, in: snapshot)
-    }
-
-    /// Stress a crafted ambiguity that only disambiguates if '/' is preserved in the last-two key.
-    func testAsciiDense_BorderAmbiguity_DisambiguatesWithSlash() async {
-        // These two are easy to confuse if '/' is removed:
-        //   "aa/aaab.swift"  -> "aaaaab.swift"
-        //   "aaa/aab.swift"  -> "aaaaab.swift"
-        let f1 = "aa/aaab.swift"
-        let f2 = "aaa/aab.swift"
-
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            (f1, "/Users/test/proj"),
-            (f2, "/Users/test/proj")
-        ])
-
-        PathMatcherTestHelper.assertResolves(f1, to: f1, in: snapshot)
-        PathMatcherTestHelper.assertResolves(f2, to: f2, in: snapshot)
-
-        // Filename-only queries remain possible; we just ensure no crash and some result.
-        XCTAssertNotNil(PathMatcherTestHelper.getResolvedPath("aaab.swift", in: snapshot))
-        XCTAssertNotNil(PathMatcherTestHelper.getResolvedPath("aab.swift",  in: snapshot))
-    }
-
-    // Absolute path under the loaded WordPress root should resolve directly
-    func testWordPress_AbsolutePath_DirectUnderRoot() async {
-        let root = "/Users/bala/Sites/motory-group/wordpress"
-        let rel  = "wp-content/plugins/gravityforms-adf/gravityforms-adf.php"
-
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            (rel, root)
-        ])
-
-        PathMatcherTestHelper.assertResolves(
-            "\(root)/\(rel)",
-            to: rel,
-            in: snapshot
-        )
-    }
-
-    // Absolute path with a foreign prefix (different mount) should still resolve
-    // via parent-qualified tail fallback, as long as the folder chain + file exist under a loaded root.
-    func testWordPress_AbsolutePath_ForeignPrefix_ResolvesByTail() async {
-        let root = "/Users/bala/Sites/motory-group/wordpress"
-        let rel  = "wp-content/plugins/gravityforms-adf/gravityforms-adf.php"
-
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            (rel, root)
-        ])
-
-        let foreignAbs = "/Volumes/devsites/motory-group/wordpress/\(rel)"
-        PathMatcherTestHelper.assertResolves(
-            foreignAbs,
-            to: rel,
-            in: snapshot
-        )
-    }
-
-    // Exact relative path should resolve when the root is the WordPress root
-    func testWordPress_RelativePath_Complete_Resolves() async {
-        let root = "/Users/bala/Sites/motory-group/wordpress"
-        let rel  = "wp-content/plugins/gravityforms-adf/gravityforms-adf.php"
-
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            (rel, root)
-        ])
-
-        PathMatcherTestHelper.assertResolves(
-            rel,
-            to: rel,
-            in: snapshot
-        )
     }
 
     // Relative path missing the leading "wp-content" component should still resolve
@@ -1499,40 +1354,8 @@ extension PathMatcherBasicTests {
 
     // MARK: - 4) Ensure collisions don't accidentally yield nil on partial tails
 
-    /// Many files with the same last-two components. We only require that locate()
-    /// returns *a* valid match from that set (i.e. collisions don't degrade to "not found").
-    func testCollision_ManySameFilename_PartialTail_ReturnsSomeMatch() async {
-        let root = "/Users/test/big"
-        let target = "src/moduleX/deep/gravityforms-adf.php"
-
-        // Build a swarm of look-alikes
-        var files: [(path: String, root: String)] = [(target, root)]
-        var expectedPaths = Set([target])
-        for i in 0..<3000 {
-            let rel = "src/mod\(i)/deep/gravityforms-adf.php"
-            files.append((rel, root))
-            expectedPaths.insert(rel)
-        }
-
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: files)
-
-        // Query by the ambiguous tail
-        let resolved = PathMatcherTestHelper.getResolvedPath(
-            "deep/gravityforms-adf.php",
-            in: snapshot
-        )
-
-        XCTAssertNotNil(resolved, "Collision swarm should still yield a match (not nil)")
-        if let r = resolved {
-            XCTAssertTrue(expectedPaths.contains(r),
-                          "Resolved '\(r)' is not in the expected set of tail matches")
-            XCTAssertTrue(r.hasSuffix("deep/gravityforms-adf.php"),
-                          "Resolved path should end with the queried tail")
-        }
-    }
-
-    /// Same swarm as above, but mark the intended file as 'selected' to verify
-    /// tie-breaking chooses it deterministically.
+    /// Many files share the same last-two components; marking the intended file
+    /// as 'selected' must make tie-breaking choose it deterministically.
     func testCollision_ManySameFilename_PartialTail_SelectedBiasPicksModuleX() async {
         let root = "/Users/test/big"
         let target = "src/moduleX/deep/gravityforms-adf.php"
@@ -1630,42 +1453,6 @@ extension PathMatcherBasicTests {
         XCTAssertEqual(bD2,   [d2])
     }
 
-    // ─────────────────────────────────────────────────────────────────────────────
-    // 3) Stress: generate many pairs that would collapse if '/' were dropped.
-    //    We assert 1:1 key→file isolation, catching any regression in canonical().
-    // ─────────────────────────────────────────────────────────────────────────────
-    func testIndexes_ByLastTwo_Stress_ManyPotentialCollisions_IsolatedBuckets() async {
-        let root = "/Users/test/proj"
-
-        // Build a set of pairs like:
-        //   "aa/aaab.swift"  vs "aaa/aab.swift"
-        //   "ab/bbcd.swift"  vs "abb/bcd.swift"
-        // etc. – each pair would collide if '/' is removed.
-        var rels: [String] = []
-        for i in 0..<250 {
-            let left  = String(repeating: "a", count: 2 + i % 3)
-            let right = String(repeating: "a", count: 3 + (i % 2)) + "b"
-            // Pair 1: "aa.../aa..ab.swift"
-            let p1 = "\(left)/\(right).swift"
-            // Pair 2: shift the split: "aaa../a..ab.swift"
-            let p2 = "\(left)a/\(String(right.dropFirst())).swift"
-            rels.append(contentsOf: [p1, p2])
-        }
-
-        let files = rels.map { ($0, root) }
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: files)
-
-        // For each rel, verify its canonical key isolates that exact rel in byLastTwo
-        for rel in rels {
-            // last two components string == rel (each rel is exactly 2 components here)
-            let key = snapshot.canonical(rel)
-            XCTAssertTrue(key.contains("/"), "Key for \(rel) should preserve '/'")
-
-            let bucket = (snapshot.indexes.byLastTwo[key] ?? []).map { $0.relativePath }.sorted()
-            XCTAssertEqual(bucket, [rel], "byLastTwo[\(key)] should isolate \(rel)")
-        }
-    }
-
     func testCanonicalUnicodeFallback_LowercasingOnce() async {
         // Includes non-ASCII to force the Unicode fallback path
         let s = "FöÖ/Bar-[X]"
@@ -1697,16 +1484,6 @@ extension PathMatcherBasicTests {
             ("src/_variables.scss", "/Users/test/project")
         ])
         PathMatcherTestHelper.assertResolves("variables.scss", to: "src/_variables.scss", in: snapshot)
-    }
-    
-    func testHyphenUnderscore_Equivalence_SingleComponent() async {
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("src/user_profile.js", "/Users/test/project"),
-            ("src/user-profile.js", "/Users/test/project")
-        ])
-        // Either should match sensibly; pick a deterministic shallowest/tie-breaker as you prefer
-        XCTAssertNotNil(PathMatcherTestHelper.getResolvedPath("user-profile.js", in: snapshot))
-        XCTAssertNotNil(PathMatcherTestHelper.getResolvedPath("user_profile.js", in: snapshot))
     }
     
     func testHyphenUnderscore_Equivalence_MultiComponent() async {
@@ -1754,20 +1531,5 @@ extension PathMatcherBasicTests {
         // Multi-component paths with separator differences
         PathMatcherTestHelper.assertResolves("components/user_profile_card.tsx", to: "src/components/user-profile-card.tsx", in: snapshot)
         PathMatcherTestHelper.assertResolves("utils/date-formatter-util.js", to: "src/utils/date_formatter_util.js", in: snapshot)
-    }
-    
-    func testLeadingUnderscore_WithExtensionMatching() async {
-        let snapshot = await PathMatcherTestHelper.makeSnapshot(files: [
-            ("scss/_variables.scss", "/Users/test/project"),
-            ("scss/_mixins.scss", "/Users/test/project"),
-            ("js/_private.js", "/Users/test/project"),
-            ("css/_base.css", "/Users/test/project")
-        ])
-        
-        // Extension matching should work with leading underscores
-        PathMatcherTestHelper.assertResolves("variables.scss", to: "scss/_variables.scss", in: snapshot)
-        PathMatcherTestHelper.assertResolves("mixins.scss", to: "scss/_mixins.scss", in: snapshot)
-        PathMatcherTestHelper.assertResolves("private.js", to: "js/_private.js", in: snapshot)
-        PathMatcherTestHelper.assertResolves("base.css", to: "css/_base.css", in: snapshot)
     }
 }

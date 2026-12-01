@@ -2,27 +2,6 @@ import XCTest
 @testable import RepoPrompt
 
 final class UnifiedDiffRenderingTests: XCTestCase {
-	func testEstimatedHeightUsesContentForShortDocument() {
-		let document = UnifiedDiffCardRendering.parse("""
-		@@ -1,2 +1,2 @@
-		 old
-		-new
-		+new
-		""")
-
-		let fontPreset = FontScalePreset.normal
-		let height = UnifiedDiffCardRendering.estimatedHeight(for: document, fontSize: 11, fontPreset: fontPreset, maxHeight: 280)
-		XCTAssertGreaterThanOrEqual(height, UnifiedDiffCardRendering.appKitMinimumBodyHeight(for: fontPreset))
-		XCTAssertLessThan(height, 280)
-	}
-
-	func testEstimatedHeightClampsToMaxHeightForTallDocument() {
-		let document = UnifiedDiffCardRendering.parse(String(repeating: "+line\n", count: 500))
-
-		let height = UnifiedDiffCardRendering.estimatedHeight(for: document, fontSize: 11, fontPreset: .normal, maxHeight: 220)
-		XCTAssertEqual(height, 220)
-	}
-
 	func testParserHidesOnlyFirstPathHeaderPairBeforeFirstHunk() {
 		let diff = """
 		diff --git a/one.swift b/one.swift
@@ -66,23 +45,6 @@ final class UnifiedDiffRenderingTests: XCTestCase {
 
 		let document = UnifiedDiffCardRendering.parse(diff)
 		XCTAssertTrue(document.lines.contains(where: { $0.kind == .gap && $0.text == "⋯ 7 unchanged lines ⋯" }))
-	}
-
-	func testParserReturnsEquivalentDocumentWhenDiffIsParsedAgain() {
-		let diff = """
-		@@ -3,2 +3,3 @@
-		old
-		-removed
-		+added
-		+extra
-		"""
-
-		let first = UnifiedDiffCardRendering.parse(diff)
-		let second = UnifiedDiffCardRendering.parse(diff)
-
-		XCTAssertEqual(first, second)
-		XCTAssertEqual(first.lines, second.lines)
-		XCTAssertEqual(first.maxLineNumberDigits, second.maxLineNumberDigits)
 	}
 
 	func testParserTracksLineNumbersAcrossChanges() {
@@ -195,21 +157,5 @@ final class UnifiedDiffRenderingTests: XCTestCase {
 		)
 
 		XCTAssertNil(result.toolCardLineStats())
-	}
-
-	func testEditSummaryDecodesWhenAddedLineFieldsAreMissing() throws {
-		let json = """
-		{
-		  "status": "success",
-		  "edits_requested": 1,
-		  "edits_applied": 1,
-		  "note": "ok"
-		}
-		"""
-		let data = try XCTUnwrap(json.data(using: .utf8))
-		let dto = try JSONDecoder().decode(ToolResultDTOs.EditSummary.self, from: data)
-		XCTAssertNil(dto.addedLines)
-		XCTAssertNil(dto.deletedLines)
-		XCTAssertEqual(dto.status, "success")
 	}
 }

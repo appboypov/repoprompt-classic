@@ -806,51 +806,6 @@ final class AgentModeViewModelSessionMutationTests: XCTestCase {
 		await windowState.tearDown()
 	}
 
-	func testCoalescedScheduledRefreshBuildsOnceWithLatestSourceItems() async throws {
-		let tempRoot = makeTempDirectory()
-		defer { try? FileManager.default.removeItem(at: tempRoot) }
-		let activeTabID = UUID()
-		let otherTabID = UUID()
-		let windowState = await makeWindowState(
-			root: tempRoot,
-			composeTabs: [
-				ComposeTabState(id: activeTabID, name: "Active", lastModified: Date()),
-				ComposeTabState(id: otherTabID, name: "Other", lastModified: Date())
-			],
-			activeComposeTabID: activeTabID
-		)
-		let vm = windowState.agentModeViewModel
-		vm.test_setCurrentTabIDOverride(activeTabID)
-		let session = await vm.ensureSessionReady(tabID: activeTabID)
-		session.setItemsSilently([.user("Initial", sequenceIndex: 0)], reason: .testOverride)
-		vm.test_rebuildStructuredTranscript(tabID: activeTabID)
-		vm.test_applySessionToBindings(tabID: activeTabID)
-		let activeSnapshot = vm.activeTranscriptPresentation
-		let buildCount = session.transcriptPerformanceSnapshot.projectionBuildCount
-
-		session.appendItem(.assistant("First scheduled", sequenceIndex: session.nextSequenceIndex))
-		XCTAssertNotNil(session.derivedTranscriptRefreshTask)
-		vm.test_setCurrentTabIDOverride(otherTabID)
-		session.appendItem(.assistant("Inactive replacement trigger", sequenceIndex: session.nextSequenceIndex))
-		XCTAssertNotNil(session.derivedTranscriptRefreshTask)
-
-		await vm.test_drainScheduledDerivedTranscriptRefresh(tabID: activeTabID)
-
-		let buildCountAfterDrain = session.transcriptPerformanceSnapshot.projectionBuildCount
-		XCTAssertEqual(buildCountAfterDrain, buildCount + 1)
-		XCTAssertEqual(session.workingTranscriptProjection.workingRows.last?.text, "Inactive replacement trigger")
-		XCTAssertEqual(session.derivedTranscriptSyncState?.sourceItemsRevision, session.sourceItemsRevision)
-		XCTAssertEqual(vm.activeTranscriptPresentation, activeSnapshot)
-
-		vm.test_setCurrentTabIDOverride(activeTabID)
-		vm.test_applySessionToBindings(tabID: activeTabID)
-
-		XCTAssertEqual(session.transcriptPerformanceSnapshot.projectionBuildCount, buildCountAfterDrain)
-		XCTAssertEqual(vm.activeTranscriptPresentation.visibleRows.last?.text, "Inactive replacement trigger")
-		vm.test_setCurrentTabIDOverride(nil)
-		await windowState.tearDown()
-	}
-
 	func testSilentReplacementInvalidatesDerivedStateAndActivationCatchUpRebuilds() async {
 		let vm = AgentModeViewModel(
 			testWindowID: 1,

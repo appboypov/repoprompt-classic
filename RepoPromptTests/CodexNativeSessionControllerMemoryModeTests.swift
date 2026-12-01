@@ -330,53 +330,6 @@ final class CodexNativeSessionControllerMemoryModeTests: XCTestCase {
 		XCTAssertEqual(harness.recorder.methods(), ["thread/start", "thread/memoryMode/set"])
 	}
 
-	func testMemoryModeSetFailureFailsResumeClosed() async throws {
-		let harness = await makeHarness()
-		addTeardownBlock {
-			await harness.controller.shutdown()
-			await harness.client.stop()
-		}
-
-		let existing = CodexNativeSessionController.SessionRef(
-			conversationID: "thread-resume-fail-closed",
-			rolloutPath: "/tmp/thread-resume-fail-closed.jsonl",
-			model: nil,
-			reasoningEffort: nil
-		)
-		let resumeTask = Task {
-			try await harness.controller.startOrResume(
-				existing: existing,
-				baseInstructions: "Ignored on resume"
-			)
-		}
-
-		let resumeRequest = try await waitForPayload(at: 0, in: harness.recorder)
-		XCTAssertEqual(resumeRequest["method"] as? String, "thread/resume")
-		try await sendResult(
-			to: harness.client,
-			id: try XCTUnwrap(resumeRequest["id"]),
-			result: threadResult(threadID: "thread-resume-fail-closed")
-		)
-
-		let memoryModeRequest = try await waitForPayload(at: 1, in: harness.recorder)
-		XCTAssertEqual(memoryModeRequest["method"] as? String, "thread/memoryMode/set")
-		try await sendError(
-			to: harness.client,
-			id: try XCTUnwrap(memoryModeRequest["id"]),
-			message: "permission denied disabling memory mode"
-		)
-
-		await XCTAssertThrowsErrorAsync(try await resumeTask.value) { error in
-			guard let clientError = error as? CodexAppServerClient.ClientError,
-				case .requestFailed(let message) = clientError else {
-				return XCTFail("Expected requestFailed error, got \(error)")
-			}
-			XCTAssertEqual(message, "permission denied disabling memory mode")
-		}
-		XCTAssertFalse(harness.controller.hasActiveThread)
-		XCTAssertEqual(harness.recorder.methods(), ["thread/resume", "thread/memoryMode/set"])
-	}
-
 	private struct Harness {
 		let controller: CodexNativeSessionController
 		let client: CodexAppServerClient

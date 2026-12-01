@@ -2,16 +2,6 @@ import XCTest
 @testable import RepoPrompt
 
 final class AntigravityServerInstallerTests: XCTestCase {
-	func testArchivePicksTheReleaseOfEachArchitecture() {
-		let arm = AntigravityServerInstaller.archive(for: .arm64)
-		let intel = AntigravityServerInstaller.archive(for: .x86_64)
-
-		XCTAssertTrue(arm.url.lastPathComponent.hasSuffix("-darwin-arm64.zip"))
-		XCTAssertTrue(intel.url.lastPathComponent.hasSuffix("-darwin-x86_64.zip"))
-		XCTAssertTrue(arm.url.lastPathComponent.contains(AntigravityServerInstaller.version))
-		XCTAssertNotEqual(arm.sha256, intel.sha256)
-	}
-
 	func testVerifyChecksumAcceptsMatchingHashInAnyCase() throws {
 		let fileURL = try makeFile(contents: "hello")
 

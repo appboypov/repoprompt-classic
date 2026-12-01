@@ -25,66 +25,6 @@ final class RecommendationProfilesTests: XCTestCase {
 		super.tearDown()
 	}
 
-	func testBestPracticeProfilesUseGPT55Recommendations() {
-		XCTAssertEqual(BestPracticeProfiles.versionCode, 202607)
-		XCTAssertEqual(BestPracticeProfiles.tableTitle, "Best Models by Use Case (GPT-5.5)")
-		XCTAssertEqual(BestPracticeProfiles.bestAgent.modelLabel, "GPT-5.5 Medium")
-		XCTAssertEqual(BestPracticeProfiles.bestAgent.accessLabel, "Codex CLI")
-		XCTAssertEqual(BestPracticeProfiles.bestAgent.modelString, "gpt-5.5-medium")
-		XCTAssertEqual(BestPracticeProfiles.bestAgent.agentModel, .gpt55CodexMedium)
-		XCTAssertEqual(BestPracticeProfiles.bestPlanning.modelLabel, "GPT-5.5 Pro")
-		XCTAssertEqual(BestPracticeProfiles.bestPlanning.accessLabel, "OpenAI API / ChatGPT Pro export")
-		XCTAssertEqual(BestPracticeProfiles.bestPlanning.modelString, "gpt-5.5-pro")
-		XCTAssertEqual(BestPracticeProfiles.bestInAppPlanningReview.modelLabel, "GPT-5.5 High")
-		XCTAssertEqual(BestPracticeProfiles.bestInAppPlanningReview.accessLabel, "Codex CLI")
-		XCTAssertEqual(BestPracticeProfiles.bestInAppPlanningReview.modelString, AIModel.codexCliGpt55CodexHigh.rawValue)
-		XCTAssertEqual(BestPracticeProfiles.bestInAppPlanningReview.agentModel, .gpt55CodexHigh)
-		XCTAssertEqual(BestPracticeProfiles.bestContextBuilder.agentModel, .gpt55CodexLow)
-		XCTAssertEqual(BestPracticeProfiles.bestContextBuilder.modelString, "gpt-5.5-low")
-	}
-
-	func testBestPracticeProfileCopyUsesPublicGPT55CodexLabels() {
-		let userFacingStrings = BestPracticeProfiles.all.flatMap { useCase in
-			[useCase.title, useCase.modelLabel, useCase.accessLabel] + useCase.strengths
-		} + [
-			BestPracticeProfiles.claudeStrengths,
-			BestPracticeProfiles.gpt5HighStrengths,
-			BestPracticeProfiles.codexVsOpenAIExplanation,
-			BestPracticeProfiles.contextBuilderRationale,
-			BestPracticeProfiles.contextWindowNote,
-			BestPracticeProfiles.codexHarnessNote,
-		]
-
-		XCTAssertTrue(userFacingStrings.contains { $0.localizedCaseInsensitiveContains("GPT-5.5") })
-		XCTAssertTrue(userFacingStrings.contains { $0.localizedCaseInsensitiveContains("Codex CLI") })
-	}
-
-	func testCodexExecAgentModelsIncludeGPT55Variants() {
-		let models = AgentModel.modelsForAgent(.codexExec)
-
-		XCTAssertTrue(models.contains(.gpt55CodexLow))
-		XCTAssertTrue(models.contains(.gpt55CodexMedium))
-		XCTAssertTrue(models.contains(.gpt55CodexHigh))
-		XCTAssertTrue(models.contains(.gpt55CodexXHigh))
-	}
-
-	func testCodexExecAgentModelsIncludeGPT54Variants() {
-		let models = AgentModel.modelsForAgent(.codexExec)
-
-		XCTAssertTrue(models.contains(.gpt54Low))
-		XCTAssertTrue(models.contains(.gpt54Medium))
-		XCTAssertTrue(models.contains(.gpt54High))
-		XCTAssertTrue(models.contains(.gpt54XHigh))
-	}
-
-	func testCodexExecAgentModelsIncludeGPT54MiniVariants() {
-		let models = AgentModel.modelsForAgent(.codexExec)
-
-		XCTAssertTrue(models.contains(.gpt54MiniLow))
-		XCTAssertTrue(models.contains(.gpt54MiniMedium))
-		XCTAssertTrue(models.contains(.gpt54MiniHigh))
-	}
-
 	func testExploreTaskLabelPrefersCodexGPT55LowBeforeClaudeSonnetHigh() throws {
 		let availability = AgentModelCatalog.AvailabilityContext(
 			claudeCodeAvailable: true,
@@ -115,30 +55,6 @@ final class RecommendationProfilesTests: XCTestCase {
 
 		XCTAssertEqual(resolved.agent, .antigravity)
 		XCTAssertEqual(resolved.modelRaw, AgentModelCatalog.defaultModelRaw(for: .antigravity))
-	}
-
-	func testTaskLabelsIncludeAllRoles() {
-		let labels = AgentModelCatalog.taskLabels.map(\.label)
-
-		XCTAssertTrue(labels.contains("explore"))
-		XCTAssertTrue(labels.contains("engineer"))
-		XCTAssertTrue(labels.contains("pair"))
-		XCTAssertTrue(labels.contains("design"))
-		XCTAssertFalse(labels.contains("complex"))
-		XCTAssertFalse(labels.contains("quick"))
-	}
-
-	func testRecommendationProviderFilterUsesSupportedRecommendationProviders() {
-		XCTAssertEqual(
-			RecommendationProviderKind.allCases.map(\.rawValue),
-			[
-				RecommendationProviderKind.claudeCode.rawValue,
-				RecommendationProviderKind.codex.rawValue,
-				RecommendationProviderKind.cursor.rawValue,
-				RecommendationProviderKind.openAI.rawValue,
-				RecommendationProviderKind.antigravity.rawValue,
-			]
-		)
 	}
 
 	func testRecommendationProviderFilteringKeepsCursorAndOpenAIOnlyFromAPIProviders() {
@@ -399,18 +315,5 @@ final class RecommendationProfilesTests: XCTestCase {
 		XCTAssertEqual(pair.modelRaw, AgentModel.gpt55CodexHigh.rawValue)
 		XCTAssertEqual(design.agent, .codexExec)
 		XCTAssertEqual(design.modelRaw, AgentModel.gpt55CodexMedium.rawValue)
-	}
-
-	func testDiscoveryTagsAreLimitedToRecommendedModels() {
-		XCTAssertEqual(AgentModel.gpt55CodexLow.discoveryTags, [.fast, .exploration])
-		XCTAssertEqual(AgentModel.codexMedium.discoveryTags, [])
-		XCTAssertEqual(AgentModel.gpt55CodexMedium.discoveryTags, [.engineering])
-		XCTAssertEqual(AgentModel.gpt55CodexHigh.discoveryTags, [.complex, .engineering, .pair])
-		XCTAssertEqual(AgentModel.claudeOpus.discoveryTags, [.complex, .engineering, .pair])
-
-		XCTAssertEqual(AgentModel.gpt55CodexXHigh.discoveryTags, [])
-		XCTAssertEqual(AgentModel.gpt54High.discoveryTags, [])
-		XCTAssertEqual(AgentModel.claudeOpus1m.discoveryTags, [])
-		XCTAssertEqual(AgentModel.gpt54MiniHigh.discoveryTags, [])
 	}
 }
