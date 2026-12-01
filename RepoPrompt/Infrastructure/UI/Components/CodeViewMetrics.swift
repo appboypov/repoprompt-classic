@@ -1,9 +1,8 @@
 import SwiftUI
 
 /// Centralized metrics for code view layout to avoid hard-coded literals.
-/// These values enable index-based calculations without per-row geometry.
 enum CodeViewMetrics {
-    // Base line height for code rows
+    // Minimum height of one code row
     static let lineHeight: CGFloat = 20
 
     // Gutter widths

@@ -34,7 +34,7 @@ struct LineView: View {
 	
 	var body: some View {
 		ZStack(alignment: .topLeading) {
-			HStack(spacing: 0) {
+			HStack(alignment: .firstTextBaseline, spacing: 0) {
 				if let lineNumber = lineNumber {
 					Text("\(lineNumber + 1)")
 						.foregroundColor(.secondary)
@@ -51,10 +51,11 @@ struct LineView: View {
 					.foregroundColor(getLinePrefixColor())
 
 				Text(content)
-				Spacer()
+					.fixedSize(horizontal: false, vertical: true)
+					.frame(maxWidth: .infinity, alignment: .leading)
 			}
 			.font(.system(.body, design: .monospaced))
-			.frame(height: showSummary ? nil : CodeViewMetrics.lineHeight)
+			.frame(minHeight: showSummary ? nil : CodeViewMetrics.lineHeight)
 			.background(
 				ZStack {
 					getBackgroundColor()

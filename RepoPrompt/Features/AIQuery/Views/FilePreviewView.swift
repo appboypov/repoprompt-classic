@@ -35,6 +35,12 @@ struct FilePreviewView: View {
 		var lastSavedScrollY: CGFloat = 0
 	}
 	@StateObject private var scrollState = ScrollState()
+
+	// Frames of the rendered rows in the "codeContent" space. Wrapped rows are taller than one line.
+	private final class RowFrames: ObservableObject {
+		var byLine: [DisplayLine.Key: Range<CGFloat>] = [:]
+	}
+	@StateObject private var rowFrames = RowFrames()
 	
 
 
@@ -120,6 +126,9 @@ lineNumberWidth: CodeViewMetrics.lineNumberWidth,
 			onDragUpdate: { _ in }, // legacy per-row drag no-op
 			onUpdateDragSelection: { idx in
 				updateDragSelection(to: idx) // explicit label avoids ambiguity
+			},
+			onRowFrame: { key, frame in
+				rowFrames.byLine[key] = frame
 			}
 		)
 	}
@@ -145,16 +154,13 @@ lineNumberWidth: CodeViewMetrics.lineNumberWidth,
 								if let hovered = currentHoveredLineIndex,
 									let start = nearestSelectableIndex(from: hovered) {
 									onDragBegan(at: start)
-								} else {
+								} else if let guess = indexForLocation(value.startLocation),
+									let start = nearestSelectableIndex(from: guess) {
 									// Fallback: use the gesture's startLocation mapped to an index.
-									let guess = indexForLocation(value.startLocation)
-									if let start = nearestSelectableIndex(from: guess) {
-										onDragBegan(at: start)
-									}
+									onDragBegan(at: start)
 								}
-							} else {
+							} else if let idx = indexForLocation(value.location) {
 								// Ongoing drag – update to current pointer location mapped to index.
-								let idx = indexForLocation(value.location)
 								updateDragSelection(to: idx)
 							}
 						}
@@ -242,6 +248,7 @@ lineNumberWidth: CodeViewMetrics.lineNumberWidth,
 		let viewModel: AIResponseViewModel
 		let onDragUpdate: (Int) -> Void  // Keep original signature
 		let onUpdateDragSelection: (Int) -> Void  // Add this parameter
+		let onRowFrame: (DisplayLine.Key, Range<CGFloat>?) -> Void
 		
 		var body: some View {
 			LazyVStack(alignment: .leading, spacing: 0) {
@@ -281,6 +288,13 @@ lineNumberWidth: CodeViewMetrics.lineNumberWidth,
 						}
 					)
 					.id(displayLine.id)
+					.onGeometryChange(for: Range<CGFloat>.self) { proxy in
+						let frame = proxy.frame(in: .named("codeContent"))
+						return frame.minY..<frame.maxY
+					} action: { frame in
+						onRowFrame(displayLine.id, frame)
+					}
+					.onDisappear { onRowFrame(displayLine.id, nil) }
 					.background(
 						displayLine.change.id == response.changes[safe: currentChangeIndex]?.id ?
 						Color.gray.opacity(0.01) : Color.clear
@@ -623,6 +637,29 @@ lineNumberWidth: CodeViewMetrics.lineNumberWidth,
 			applied: response.appliedChanges,
 			rejected: response.rejectedChanges
 		)
+	}
+	
+	/// Index of the line whose rendered row holds `y`, else of the rendered row nearest to `y`.
+	/// A y on the border of two rows belongs to the lower row. Nil when no row is rendered.
+	static func lineIndex(atY y: CGFloat, rowFrames: [DisplayLine.Key: Range<CGFloat>], lines: [DisplayLine]) -> Int? {
+		var bestIndex: Int?
+		var bestDistance = CGFloat.infinity
+		for index in lines.indices {
+			guard let frame = rowFrames[lines[index].id] else { continue }
+			let distance: CGFloat
+			if frame.contains(y) {
+				distance = 0
+			} else if y < frame.lowerBound {
+				distance = frame.lowerBound - y
+			} else {
+				distance = y - frame.upperBound
+			}
+			if distance <= bestDistance {
+				bestIndex = index
+				bestDistance = distance
+			}
+		}
+		return bestIndex
 	}
 	
 	// Pure function for building display lines - can be run off main thread
@@ -993,12 +1030,9 @@ lineNumberWidth: CodeViewMetrics.lineNumberWidth,
 	}
 	
 	
-	private func indexForLocation(_ pt: CGPoint) -> Int {
+	private func indexForLocation(_ pt: CGPoint) -> Int? {
 		// pt is in "codeContent" coordinate space (the LazyVStack)
-		let y = max(0, pt.y)
-		// Simple version assuming fixed line height (will refine later for summary rows)
-		let idx = Int(y / CodeViewMetrics.lineHeight)
-		return max(0, min(idx, allDisplayLines.count - 1))
+		Self.lineIndex(atY: pt.y, rowFrames: rowFrames.byLine, lines: allDisplayLines)
 	}
 	
 	private func scheduleRebuildLines() {
