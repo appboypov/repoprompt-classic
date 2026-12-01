@@ -19,4 +19,16 @@ final class DiscoverAgentInstructionsAndPlanTests: XCTestCase {
 
 		XCTAssertEqual(text, "1. Step")
 	}
+
+	func testMissingPlanKeepsInstructionsVerbatim() {
+		let text = DiscoverAgentViewModel.composeInstructionsAndPlan(instructions: "  Do X\n", plan: nil)
+
+		XCTAssertEqual(text, "  Do X\n")
+	}
+
+	func testBlankPlanKeepsInstructionsVerbatim() {
+		let text = DiscoverAgentViewModel.composeInstructionsAndPlan(instructions: "  Do X\n", plan: " \n")
+
+		XCTAssertEqual(text, "  Do X\n")
+	}
 }

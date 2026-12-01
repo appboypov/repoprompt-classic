@@ -157,6 +157,9 @@ class WindowState: ObservableObject {
 			requestWindowTitleUpdate(reason: .uiModeChanged)
 		}
 	}
+
+	/// True while Auto Run waits for the Context Builder or the plan.
+	@Published private(set) var isAutoRunActive = false
 	
 	// MARK: - Focus Tracking
 	@Published var isCurrentlyFocused: Bool = false
@@ -658,14 +661,80 @@ class WindowState: ObservableObject {
 	
 	private func setupSendPromptAction() {
 		self.chatViewModel.setupSendPromptAction()
+		self.promptManager.generatedPlanTextProvider = { [weak self] in
+			guard let self else { return nil }
+			return self.discoverAgentViewModel.generatedPlanResponseText(for: self.promptManager.activeComposeTabID)
+		}
 		self.promptManager.sendTextToAgentAction = { [weak self] text in
 			guard let self else { return }
 			guard let tabID = self.promptManager.activeComposeTabID else {
 				print("Send to Agent skipped: no active compose tab")
 				return
 			}
-			self.agentModeViewModel.storeDraftText(for: tabID, text)
-			self.uiMode = .agent
+			Task { await self.deliverToAgent(text, tabID: tabID, switchView: true, sendMessage: false) }
+		}
+	}
+
+	// MARK: - Auto Run
+
+	/// Runs the Auto Run steps that are on, in order: gather context, plan, deliver, switch view, send.
+	func runAutoRun(_ settings: AutoRunSettings) async {
+		guard !isAutoRunActive, settings.hasSteps else { return }
+		guard let tabID = promptManager.activeComposeTabID else {
+			print("Auto Run skipped: no active compose tab")
+			return
+		}
+		print("Auto Run started: \(settings)")
+		isAutoRunActive = true
+		let prepared: Bool
+		if settings.gatherContext {
+			prepared = await discoverAgentViewModel.runDiscoverAgentToCompletion()
+		} else if settings.generatePlan {
+			prepared = await discoverAgentViewModel.generatePlanToCompletion()
+		} else {
+			prepared = true
+		}
+		isAutoRunActive = false
+		guard prepared else {
+			print("Auto Run stopped: Context Builder or plan did not finish")
+			return
+		}
+		guard promptManager.activeComposeTabID == tabID else {
+			print("Auto Run stopped: the compose tab changed during the run")
+			return
+		}
+		let text = promptManager.instructionsWithPlan()
+		switch settings.destination {
+		case .none:
+			break
+		case .chat:
+			guard await promptManager.hasValidModelSelected() else {
+				NotificationCenter.default.post(name: .showAPISettingsTab, object: nil, userInfo: ["windowID": windowID])
+				print("Auto Run stopped: no valid chat model")
+				return
+			}
+			if settings.switchView {
+				uiMode = .ide
+				contentViewModel?.currentTab = .chat
+			}
+			await chatViewModel.sendPromptFromPromptViewModel(text, autoSend: settings.sendMessage)
+		case .agent:
+			await deliverToAgent(text, tabID: tabID, switchView: settings.switchView, sendMessage: settings.sendMessage)
+		}
+	}
+
+	/// Puts the text in the agent composer or submits it, and opens agent mode when asked.
+	private func deliverToAgent(_ text: String, tabID: UUID, switchView: Bool, sendMessage: Bool) async {
+		if !sendMessage {
+			agentModeViewModel.storeDraftText(for: tabID, text)
+		}
+		if switchView {
+			uiMode = .agent
+		}
+		guard sendMessage else { return }
+		if case .blocked(let message) = await agentModeViewModel.submitUserTurnCreatingSessionIfNeeded(text: text) {
+			print("Auto Run could not send to the agent: \(message)")
+			agentModeViewModel.storeDraftText(for: tabID, text)
 		}
 	}
 	

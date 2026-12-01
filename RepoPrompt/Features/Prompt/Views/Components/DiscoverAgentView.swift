@@ -805,7 +805,7 @@ struct DiscoverAgentView: View {
 
 	/// Prefill the agent composer with the instructions and the generated plan
 	private func sendInstructionsAndPlanToAgent() {
-		viewModel.sendInstructionsAndPlanToAgent(tabID: subjectTabID)
+		chatViewModel.promptViewModel.sendInstructionsToAgentView()
 	}
 
 	private func copyGeneratedPlanToClipboard() {

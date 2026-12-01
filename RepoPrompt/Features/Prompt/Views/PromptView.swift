@@ -74,6 +74,9 @@ struct PromptView: View {
 					promptManager: promptManager,
 					onSendToChat: { sendPromptToAI() },
 					onSendToAgent: { promptManager.sendInstructionsToAgentView() },
+					discoverAgentViewModel: discoverAgentViewModel,
+					isAutoRunActive: windowState.isAutoRunActive,
+					onAutoRun: { settings in Task { await windowState.runAutoRun(settings) } },
 					windowID: windowID
 				)
 				// When collapsed, don't force infinity height so file selection can expand

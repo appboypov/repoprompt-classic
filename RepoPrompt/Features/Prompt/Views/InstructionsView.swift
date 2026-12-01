@@ -8,6 +8,9 @@ struct InstructionsView: View {
 	@ObservedObject var promptManager: PromptViewModel
 	var onSendToChat: (() -> Void)? = nil
 	var onSendToAgent: (() -> Void)? = nil
+	var discoverAgentViewModel: DiscoverAgentViewModel? = nil
+	var isAutoRunActive: Bool = false
+	var onAutoRun: ((AutoRunSettings) -> Void)? = nil
 	let windowID: Int
 
 	// Experimental toggle: whether to use AttributedTextKitView or legacy TextKitView
@@ -121,6 +124,18 @@ struct InstructionsView: View {
 				.buttonStyle(CustomButtonStyle())
 				.keyboardShortcut("n", modifiers: [.command, .shift])
 				.hoverTooltip("Send the current prompt to chat\n⌘⇧N")
+			}
+
+			// Auto Run button
+			if let onAutoRun, let discoverAgentViewModel {
+				AutoRunButton(
+					discoverAgentViewModel: discoverAgentViewModel,
+					isRunning: isAutoRunActive,
+					onRun: { settings in
+						flushPendingWriteBack()
+						onAutoRun(settings)
+					}
+				)
 			}
 		}
 			.padding(.horizontal, 10)
@@ -249,21 +264,7 @@ struct InstructionsView: View {
 				return
 			}
 
-			// Only flush if there's actually a pending user edit (debounce was active).
-			// If writeBackDebounceItem is nil, localText should already be synced from the binding,
-			// OR it's stale because SwiftUI's onChange hasn't fired yet after a workspace switch.
-			// Flushing stale localText would overwrite the correct value loaded from the new workspace.
-			guard let pendingWrite = writeBackDebounceItem else {
-				return
-			}
-			pendingWrite.cancel()
-			writeBackDebounceItem = nil
-			writeBackWorkGate.cancel()
-			if promptManager.promptText != localText {
-				isWritingBack = true
-				promptManager.promptText = localText
-				isWritingBack = false
-			}
+			flushPendingWriteBack()
 		}
 		.onReceive(NotificationCenter.default.publisher(for: .workspaceWillSave)) { notification in
 			// Only respond to notifications for this window
@@ -272,24 +273,27 @@ struct InstructionsView: View {
 				return
 			}
 
-			// Only flush if there's actually a pending user edit (debounce was active).
-			// If writeBackDebounceItem is nil, localText should already be synced from the binding,
-			// OR it's stale because SwiftUI's onChange hasn't fired yet after a workspace switch.
-			// Flushing stale localText would overwrite the correct value loaded from the new workspace.
-			guard let pendingWrite = writeBackDebounceItem else {
-				return
-			}
-			pendingWrite.cancel()
-			writeBackDebounceItem = nil
-			writeBackWorkGate.cancel()
-			if promptManager.promptText != localText {
-				isWritingBack = true
-				promptManager.promptText = localText
-				isWritingBack = false
-			}
+			flushPendingWriteBack()
 		}
 		// Note: We don't need .activeComposeTabChanged here because .onChange(of: promptManager.promptText)
 		// reliably catches binding updates when the tab switch loads the new tab's data.
+	}
+
+	/// Writes a pending debounced edit to the view model right away.
+	/// Only flushes when a user edit is pending: without one, localText may be stale after a workspace switch
+	/// because SwiftUI's onChange has not fired yet, and flushing it would overwrite the value loaded from the new workspace.
+	private func flushPendingWriteBack() {
+		guard let pendingWrite = writeBackDebounceItem else {
+			return
+		}
+		pendingWrite.cancel()
+		writeBackDebounceItem = nil
+		writeBackWorkGate.cancel()
+		if promptManager.promptText != localText {
+			isWritingBack = true
+			promptManager.promptText = localText
+			isWritingBack = false
+		}
 	}
 }
 struct SimplePopoverButton<Content: View>: View {

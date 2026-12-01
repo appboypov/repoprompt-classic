@@ -1558,6 +1558,8 @@ class PromptViewModel: ObservableObject {
 	
 	var sendPromptAction: (() -> Void)?
 	var sendTextToAgentAction: ((String) -> Void)?
+	/// Returns the Context Builder plan of the active compose tab, or nil when there is none.
+	var generatedPlanTextProvider: (() -> String?)?
 	
 	/// Our two default prompts, each with a fixed UUID so we don't accidentally re-add them if the user modifies or deletes them.
 	private let previousArchitectPromptV1 = StoredPrompt(
@@ -4918,18 +4920,24 @@ Your goal is to choose the most efficient approach for each task - using direct 
 		sendPromptAction?()
 	}
 	
+	/// The instructions with the Context Builder plan of the active tab underneath, or the instructions alone without a plan.
+	func instructionsWithPlan() -> String {
+		DiscoverAgentViewModel.composeInstructionsAndPlan(instructions: promptText, plan: generatedPlanTextProvider?())
+	}
+	
 	func sendTextToAgentView(_ text: String) {
 		sendTextToAgentAction?(text)
 	}
 	
 	func sendInstructionsToAgentView() {
-		sendTextToAgentView(promptText)
+		sendTextToAgentView(instructionsWithPlan())
 	}
 	
 	func sendCopyPromptToAgentView() {
 		let cfg = resolvePromptContext(currentCopyPreset(), custom: workingCopyCustomizations)
+		let promptText = instructionsWithPlan()
 		Task {
-			let text = await buildClipboard(for: cfg)
+			let text = await buildClipboard(for: cfg, promptTextOverride: promptText)
 			sendTextToAgentView(text)
 		}
 	}
@@ -6805,8 +6813,9 @@ extension PromptViewModel {
 	/// By default this opens the Apply XML tab when an XML format is active.
 	func performCopy(using preset: CopyPreset, promptTextOverride: String? = nil, openApplyXMLTab: Bool = true) {
 		let cfg = resolvePromptContext(preset, custom: workingCopyCustomizations)
+		let promptText = promptTextOverride ?? instructionsWithPlan()
 		Task {
-			let clipboard = await buildClipboard(for: cfg, promptTextOverride: promptTextOverride)
+			let clipboard = await buildClipboard(for: cfg, promptTextOverride: promptText)
 			NSPasteboard.general.clearContents()
 			NSPasteboard.general.setString(clipboard, forType: .string)
 			// Open Apply XML tab when copying XML-formatted content

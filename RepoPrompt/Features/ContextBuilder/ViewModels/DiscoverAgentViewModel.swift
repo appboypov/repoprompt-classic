@@ -3102,6 +3102,53 @@ Do not add any outer wrapping for the complete prompt, as it will already be wra
 		}
 	}
 
+	/// Runs the Context Builder on the active tab and waits for the run and for the plan it starts by itself.
+	/// Returns true once the run completed and any automatic plan produced text.
+	@MainActor
+	func runDiscoverAgentToCompletion() async -> Bool {
+		guard let tabID = currentTabID else { return false }
+		let session = session(for: tabID)
+		guard !session.agentRunState.isRunning, !session.isAgentBusy else {
+			debugLog("Auto Run: Context Builder already busy for tab=\(tabID)")
+			return false
+		}
+		runDiscoverAgent()
+		guard let runTask = session.agentTask else { return false }
+		await runTask.value
+		guard session.agentRunState == .completed else {
+			debugLog("Auto Run: Context Builder did not complete for tab=\(tabID)")
+			return false
+		}
+		return await waitForBackgroundPlan(session)
+	}
+
+	/// Generates the plan for the active tab without a Context Builder run, with the tab's follow-up type.
+	@MainActor
+	func generatePlanToCompletion() async -> Bool {
+		guard let tabID = currentTabID, let chatViewModel, effectivePrompt(for: tabID) != nil else {
+			debugLog("Auto Run: plan skipped, no tab, chat or prompt")
+			return false
+		}
+		let session = session(for: tabID)
+		guard !session.agentRunState.isRunning else { return false }
+		startBackgroundPlanGeneration(
+			tabID: tabID,
+			chatViewModel: chatViewModel,
+			chatName: chatNameForTab(tabID),
+			mode: session.selectedFollowUpType.headlessMode
+		)
+		return await waitForBackgroundPlan(session)
+	}
+
+	@MainActor
+	private func waitForBackgroundPlan(_ session: TabSession) async -> Bool {
+		guard let planTask = session.backgroundPlanTask else { return true }
+		await planTask.value
+		let hasPlan = session.backgroundPlanResponseText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+		if !hasPlan { debugLog("Auto Run: plan failed or was cancelled for tab=\(session.tabID)") }
+		return hasPlan
+	}
+
 	/// Cancel any in-progress background plan generation for a specific tab and reset to "ready to generate" state.
 	/// - Parameter tabID: The tab to cancel. If nil, cancels for the current active tab.
 	@MainActor
@@ -3190,20 +3237,13 @@ Do not add any outer wrapping for the complete prompt, as it will already be wra
 		updateRuntimeBindings(from: session)
 	}
 
-	nonisolated static func composeInstructionsAndPlan(instructions: String, plan: String) -> String {
-		[instructions, plan]
+	/// Puts the plan under the instructions, or returns the instructions unchanged when there is no plan.
+	nonisolated static func composeInstructionsAndPlan(instructions: String, plan: String?) -> String {
+		guard let plan, !plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return instructions }
+		return [instructions, plan]
 			.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
 			.filter { !$0.isEmpty }
 			.joined(separator: "\n\n")
-	}
-
-	/// Prefill the agent composer with the instructions and the generated plan, keeping the plan state.
-	@MainActor
-	func sendInstructionsAndPlanToAgent(tabID: UUID?) {
-		guard let plan = generatedPlanResponseText(for: tabID),
-				!plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-		let text = Self.composeInstructionsAndPlan(instructions: promptManager.promptText, plan: plan)
-		promptManager.sendTextToAgentView(text)
 	}
 
 	/// Returns the plan status for a specific tab, centralizing the view's switch logic.

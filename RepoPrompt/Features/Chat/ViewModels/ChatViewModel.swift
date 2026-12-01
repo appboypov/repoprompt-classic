@@ -1504,7 +1504,7 @@ nonisolated func waitUntilMessageFinalised(_ id: UUID) async throws {
 		promptViewModel.sendPromptAction = { [weak self] in
 			Task { [weak self] in
 				guard let self = self else { return }
-				await self.sendPromptFromPromptViewModel()
+				await self.sendPromptFromPromptViewModel(self.promptViewModel.instructionsWithPlan(), autoSend: false)
 			}
 		}
 	}
@@ -3022,11 +3022,11 @@ Change Detection:
 
 	
 	// MARK: - Prompt
+    /// Opens a new chat with the text, either sent right away or left in the input field for the user.
     @MainActor
-    private func sendPromptFromPromptViewModel() async {
+    func sendPromptFromPromptViewModel(_ text: String, autoSend: Bool) async {
         await startNewChatSession(name: "New Chat")
 
-        storeTextAndSend(for: currentSessionID, promptViewModel.promptText)
         // Only copy stored prompts into Chat when the Chat preset is Manual.
         // For non-manual presets, do not push prompt selections over since the user
         // has no clear visibility into them in that context, and presets may manage
@@ -3038,6 +3038,12 @@ Change Detection:
             promptViewModel.updateMetaInstructions()
         }
 
+        if autoSend {
+            await sendMessage(text)
+            return
+        }
+
+        storeTextAndSend(for: currentSessionID, text)
         // Defer focus change to avoid triggering during layout passes
         DispatchQueue.main.async { [weak self] in
             self?.focusInputField = true
