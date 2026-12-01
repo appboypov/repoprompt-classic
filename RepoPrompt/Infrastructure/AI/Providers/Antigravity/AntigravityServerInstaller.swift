@@ -45,7 +45,7 @@ enum AntigravityServerInstaller {
 		}
 	}
 
-	static let version = "1.4.3"
+	static let version = "1.5.2"
 	static let serverExecutableName = "agy_acp_server.par"
 	static let harnessExecutableName = "localharness_external"
 	static let homeFolderName = "home"
@@ -57,12 +57,12 @@ enum AntigravityServerInstaller {
 		case .arm64:
 			return Archive(
 				url: URL(string: "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-\(version)-darwin-arm64.zip")!,
-				sha256: "c57db0a9b8b712daa9c3c17cdb990a61842ea569f279e8bd79d7aa85a303b20b"
+				sha256: "123a16d5c40a8ac99e20f01a62b68dd860fd96b1c528dfb8eaa37ca8733d4845"
 			)
 		case .x86_64:
 			return Archive(
 				url: URL(string: "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-\(version)-darwin-x86_64.zip")!,
-				sha256: "9392dbbdad7f0663dbfb5a0bf641297b0cf80d2ee9cd2d49a616bbbc7378731d"
+				sha256: "92addb5580577b5356d35484d72d1a113d9c5312ad766bcb304983aa8e3fbb06"
 			)
 		}
 	}

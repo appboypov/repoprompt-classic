@@ -2709,7 +2709,7 @@ public class APISettingsViewModel: ObservableObject {
 			throw error
 		}
 		await refreshAntigravityConnection()
-		Task { await Self.discoverAntigravityModelsIfMissing() }
+		Task { await Self.discoverAntigravityModels() }
 	}
 
 	/// Signs in to Antigravity with the user's Google account. The server opens
@@ -2764,16 +2764,21 @@ public class APISettingsViewModel: ObservableObject {
 		}
 	}
 
-	/// Fetches Antigravity's models with one session when Antigravity is ready
-	/// and the model registry holds none, so the model pickers can list them.
-	static func discoverAntigravityModelsIfMissing() async {
-		guard antigravityIsReady(),
-			await AgentACPModelRegistry.shared.resolvedSnapshotAfterWarmingStandardStore(for: .antigravity) == nil else { return }
+	/// Fetches Antigravity's models with one session when Antigravity is ready,
+	/// so the model pickers list the models of the installed server.
+	static func discoverAntigravityModels() async {
+		guard antigravityIsReady() else { return }
 		do {
 			try await openAntigravitySession(authMethodID: nil)
 		} catch {
 			print("Antigravity model discovery failed: \(error.localizedDescription)")
 		}
+	}
+
+	/// Fetches Antigravity's models when the model registry holds none.
+	static func discoverAntigravityModelsIfMissing() async {
+		guard await AgentACPModelRegistry.shared.resolvedSnapshotAfterWarmingStandardStore(for: .antigravity) == nil else { return }
+		await discoverAntigravityModels()
 	}
 
 	func signOutFromAntigravity() async {
